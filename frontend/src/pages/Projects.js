@@ -1,22 +1,137 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { toast } from 'react-toastify';
+import { LuHardHat, LuPencil, LuPhone, LuPlus } from 'react-icons/lu';
 import { getProjects, createProject, updateProject } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
-import { toast } from 'react-toastify';
+import { EmptyState, Field, Modal, Page, PageHeader, Progress, Select, SkeletonList, StatusBadge, SubmitButton } from '../components/ui';
+import { formatDate, isAdmin, rupees } from '../utils/format';
+
+const EMPTY_FORM = {
+  name: '', description: '', category: 'Road', budget: '', spent: 0,
+  startDate: '', endDate: '', status: 'Planned', progress: 0,
+  contractorName: '', contractorContact: '',
+};
+const BAR_TONE = { Completed: 'bg-dhaan-500', Delayed: 'bg-laal-500' };
+
+const toForm = (project) => ({
+  name: project.name,
+  description: project.description,
+  category: project.category,
+  budget: project.budget,
+  spent: project.spent,
+  startDate: project.startDate.split('T')[0],
+  endDate: project.endDate.split('T')[0],
+  status: project.status,
+  progress: project.progress,
+  contractorName: project.contractorName || '',
+  contractorContact: project.contractorContact || '',
+});
+
+const ProjectForm = ({ project, onClose, onSaved }) => {
+  const [formData, setFormData] = useState(project ? toForm(project) : EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const bind = (field) => ({ value: formData[field], onChange: (e) => setFormData({ ...formData, [field]: e.target.value }) });
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (project) await updateProject(project._id, formData);
+      else await createProject(formData);
+      toast.success(project ? 'Project updated successfully' : 'Project created successfully');
+      onSaved();
+    } catch (error) {
+      toast.error('Failed to save project');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title={project ? 'Update project' : 'New project'} onClose={onClose} size="max-w-2xl">
+      <form onSubmit={handleSubmit}>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Project name" className="sm:col-span-2"><input type="text" className="input" required {...bind('name')} /></Field>
+          <Field label="Description" className="sm:col-span-2"><textarea className="input" rows="3" required {...bind('description')} /></Field>
+          <Field label="Category"><Select options={['Road', 'Drainage', 'Building', 'Water Supply', 'Electricity', 'Other']} {...bind('category')} /></Field>
+          <Field label="Status"><Select options={['Planned', 'Ongoing', 'Completed', 'Delayed']} {...bind('status')} /></Field>
+          <Field label="Budget (₹)"><input type="number" min="0" className="input" required {...bind('budget')} /></Field>
+          <Field label="Spent so far (₹)"><input type="number" min="0" className="input" {...bind('spent')} /></Field>
+          <Field label="Start date"><input type="date" className="input" required {...bind('startDate')} /></Field>
+          <Field label="End date"><input type="date" className="input" required {...bind('endDate')} /></Field>
+          <Field label="Contractor name (optional)"><input type="text" className="input" {...bind('contractorName')} /></Field>
+          <Field label="Contractor phone (optional)"><input type="tel" className="input" {...bind('contractorContact')} /></Field>
+          <Field label={`Progress: ${formData.progress || 0}%`} className="sm:col-span-2">
+            <input type="range" min="0" max="100" className="w-full accent-neel-600" {...bind('progress')} />
+          </Field>
+        </div>
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
+          <SubmitButton busy={saving} busyLabel="Saving">{project ? 'Save changes' : 'Create project'}</SubmitButton>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+const ProjectCard = ({ project, onEdit }) => {
+  const overBudget = project.spent > project.budget;
+  return (
+    <article className="card flex flex-col p-5 transition-shadow hover:shadow-lift sm:p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold leading-snug">{project.name}</h2>
+          <p className="mt-0.5 text-[13px] font-medium text-ink-500">{project.category}</p>
+        </div>
+        <StatusBadge status={project.status} />
+      </div>
+      <p className="mt-3 text-ink-600">{project.description}</p>
+
+      <div className="mt-auto pt-5">
+        <div className="mb-2 flex items-baseline justify-between">
+          <span className="text-sm font-medium text-ink-500">Work done</span>
+          <span className="font-display text-2xl font-bold leading-none">{project.progress}%</span>
+        </div>
+        <Progress value={project.progress} tone={BAR_TONE[project.status]} label={`${project.name} progress`} />
+      </div>
+
+      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-ink-100 pt-5 text-sm">
+        <div><dt className="text-ink-500">Budget</dt><dd className="mt-0.5 text-base font-bold">{rupees(project.budget)}</dd></div>
+        <div>
+          <dt className="text-ink-500">Spent{overBudget && ' (over budget)'}</dt>
+          <dd className={`mt-0.5 text-base font-bold ${overBudget ? 'text-laal-600' : ''}`}>{rupees(project.spent)}</dd>
+        </div>
+        <div><dt className="text-ink-500">Started</dt><dd className="mt-0.5 font-semibold">{formatDate(project.startDate)}</dd></div>
+        <div><dt className="text-ink-500">Due</dt><dd className="mt-0.5 font-semibold">{formatDate(project.endDate)}</dd></div>
+      </dl>
+
+      {(project.contractorName || onEdit) && (
+        <div className="mt-5 flex items-center justify-between gap-4 border-t border-ink-100 pt-4 text-sm">
+          <div>
+            {project.contractorName && (
+              <>
+                <p className="font-semibold">{project.contractorName}</p>
+                {project.contractorContact && (
+                  <a href={`tel:${project.contractorContact}`} className="mt-0.5 inline-flex items-center gap-1.5 text-ink-500 hover:text-neel-600"><LuPhone aria-hidden="true" />{project.contractorContact}</a>
+                )}
+              </>
+            )}
+          </div>
+          {onEdit && <button type="button" onClick={() => onEdit(project)} className="btn btn-sm btn-secondary" aria-label={`Update ${project.name}`}><LuPencil />Update</button>}
+        </div>
+      )}
+    </article>
+  );
+};
 
 const Projects = () => {
   const { user } = useContext(AuthContext);
+  const admin = isAdmin(user);
   const [projects, setProjects] = useState([]);
-  const [showForm, setShowForm] = useState(false);
-  const [editingProject, setEditingProject] = useState(null);
-  const [formData, setFormData] = useState({
-    name: '', description: '', category: 'Road', budget: '', spent: 0,
-    startDate: '', endDate: '', status: 'Planned', progress: 0,
-    contractorName: '', contractorContact: ''
-  });
+  const [loading, setLoading] = useState(true);
+  // null: closed, 'new': creating, otherwise the project being edited
+  const [editing, setEditing] = useState(null);
 
-  useEffect(() => {
-    loadProjects();
-  }, []);
+  useEffect(() => { loadProjects(); }, []);
 
   const loadProjects = async () => {
     try {
@@ -24,269 +139,35 @@ const Projects = () => {
       setProjects(data);
     } catch (error) {
       toast.error('Failed to load projects');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      if (editingProject) {
-        await updateProject(editingProject, formData);
-        toast.success('Project updated successfully');
-      } else {
-        await createProject(formData);
-        toast.success('Project created successfully');
-      }
-      setShowForm(false);
-      setEditingProject(null);
-      resetForm();
-      loadProjects();
-    } catch (error) {
-      toast.error('Failed to save project');
-    }
-  };
-
-  const handleEdit = (project) => {
-    setFormData({
-      name: project.name,
-      description: project.description,
-      category: project.category,
-      budget: project.budget,
-      spent: project.spent,
-      startDate: project.startDate.split('T')[0],
-      endDate: project.endDate.split('T')[0],
-      status: project.status,
-      progress: project.progress,
-      contractorName: project.contractorName || '',
-      contractorContact: project.contractorContact || ''
-    });
-    setEditingProject(project._id);
-    setShowForm(true);
-  };
-
-  const resetForm = () => {
-    setFormData({
-      name: '', description: '', category: 'Road', budget: '', spent: 0,
-      startDate: '', endDate: '', status: 'Planned', progress: 0,
-      contractorName: '', contractorContact: ''
-    });
-  };
-
-  const getStatusColor = (status) => {
-    const colors = {
-      Planned: 'bg-gray-100 text-gray-800',
-      Ongoing: 'bg-blue-100 text-blue-800',
-      Completed: 'bg-green-100 text-green-800',
-      Delayed: 'bg-red-100 text-red-800'
-    };
-    return colors[status] || 'bg-gray-100 text-gray-800';
-  };
+  const createButton = admin && <button type="button" onClick={() => setEditing('new')} className="btn btn-primary"><LuPlus className="text-lg" />New project</button>;
 
   return (
-    <div className="min-h-screen bg-slate-50 p-8">
-      {/* Page Header */}
-      <div className="mb-8">
-        <div className="flex justify-between items-start mb-2">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">Development Projects</h1>
-            <p className="text-gray-600">Track infrastructure development and progress</p>
-          </div>
-          {(user?.role === 'admin' || user?.role === 'superadmin') && (
-            <button
-              onClick={() => {
-                setShowForm(!showForm);
-                setEditingProject(null);
-                resetForm();
-              }}
-              className="bg-blue-600 text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 transition-all flex items-center gap-2 shadow-sm"
-            >
-              {showForm ? 'Cancel' : 'Create Project'}
-            </button>
-          )}
-        </div>
-        <div className="h-px bg-gray-200 mt-6"></div>
-      </div>
+    <Page>
+      <PageHeader title="Projects" description="Development work in the village, with budgets and progress." action={createButton} />
 
-      {showForm && (
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
-          <h2 className="text-xl font-bold mb-4">{editingProject ? 'Update Project' : 'Create New Project'}</h2>
-          <form onSubmit={handleSubmit}>
-            <div className="grid grid-cols-2 gap-4">
-              <input
-                type="text"
-                placeholder="Project Name"
-                className="col-span-2 px-4 py-2 border rounded-lg"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-              />
-              <textarea
-                placeholder="Description"
-                className="col-span-2 px-4 py-2 border rounded-lg"
-                rows="3"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                required
-              />
-              <select
-                className="px-4 py-2 border rounded-lg"
-                value={formData.category}
-                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-              >
-                <option value="Road">Road</option>
-                <option value="Drainage">Drainage</option>
-                <option value="Building">Building</option>
-                <option value="Water Supply">Water Supply</option>
-                <option value="Electricity">Electricity</option>
-                <option value="Other">Other</option>
-              </select>
-              <select
-                className="px-4 py-2 border rounded-lg"
-                value={formData.status}
-                onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-              >
-                <option value="Planned">Planned</option>
-                <option value="Ongoing">Ongoing</option>
-                <option value="Completed">Completed</option>
-                <option value="Delayed">Delayed</option>
-              </select>
-              <input
-                type="number"
-                placeholder="Budget (₹)"
-                className="px-4 py-2 border rounded-lg"
-                value={formData.budget}
-                onChange={(e) => setFormData({ ...formData, budget: e.target.value })}
-                required
-              />
-              <input
-                type="number"
-                placeholder="Spent (₹)"
-                className="px-4 py-2 border rounded-lg"
-                value={formData.spent}
-                onChange={(e) => setFormData({ ...formData, spent: e.target.value })}
-              />
-              <input
-                type="date"
-                placeholder="Start Date"
-                className="px-4 py-2 border rounded-lg"
-                value={formData.startDate}
-                onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-                required
-              />
-              <input
-                type="date"
-                placeholder="End Date"
-                className="px-4 py-2 border rounded-lg"
-                value={formData.endDate}
-                onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
-                required
-              />
-              <input
-                type="number"
-                placeholder="Progress (%)"
-                className="px-4 py-2 border rounded-lg"
-                min="0"
-                max="100"
-                value={formData.progress}
-                onChange={(e) => setFormData({ ...formData, progress: e.target.value })}
-              />
-              <input
-                type="text"
-                placeholder="Contractor Name"
-                className="px-4 py-2 border rounded-lg"
-                value={formData.contractorName}
-                onChange={(e) => setFormData({ ...formData, contractorName: e.target.value })}
-              />
-              <input
-                type="tel"
-                placeholder="Contractor Contact"
-                className="col-span-2 px-4 py-2 border rounded-lg"
-                value={formData.contractorContact}
-                onChange={(e) => setFormData({ ...formData, contractorContact: e.target.value })}
-              />
-            </div>
-            <button type="submit" className="mt-4 bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700">
-              {editingProject ? 'Update Project' : 'Create Project'}
-            </button>
-          </form>
+      {loading ? <SkeletonList count={4} className="grid gap-5 md:grid-cols-2" /> : projects.length ? (
+        <div className="grid gap-5 md:grid-cols-2">
+          {projects.map((project) => <ProjectCard key={project._id} project={project} onEdit={admin ? setEditing : null} />)}
         </div>
+      ) : (
+        <EmptyState icon={LuHardHat} title="No projects yet" action={createButton}>
+          {admin ? 'Add the first development project to start tracking its budget and progress.' : 'Development projects will appear here once they are added.'}
+        </EmptyState>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {projects.map((project) => (
-          <div key={project._id} className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all duration-200">
-            <div className="flex justify-between items-start mb-4">
-              <h3 className="text-xl font-bold">{project.name}</h3>
-              <span className={`px-3 py-1 rounded-full text-sm ${getStatusColor(project.status)}`}>
-                {project.status}
-              </span>
-            </div>
-            <p className="text-gray-600 mb-4">{project.description}</p>
-            
-            <div className="mb-4">
-              <div className="flex justify-between text-sm mb-1">
-                <span>Progress</span>
-                <span>{project.progress}%</span>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-2">
-                <div
-                  className="bg-blue-600 h-2 rounded-full transition-all duration-300"
-                  style={{ width: `${project.progress}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <p className="text-gray-500">Budget</p>
-                <p className="font-bold">₹{project.budget.toLocaleString()}</p>
-              </div>
-              <div>
-                <p className="text-gray-500">Spent</p>
-                <p className="font-bold">₹{project.spent.toLocaleString()}</p>
-              </div>
-              <div>
-                <p className="text-gray-500">Start Date</p>
-                <p>{new Date(project.startDate).toLocaleDateString()}</p>
-              </div>
-              <div>
-                <p className="text-gray-500">End Date</p>
-                <p>{new Date(project.endDate).toLocaleDateString()}</p>
-              </div>
-            </div>
-
-            {project.contractorName && (
-              <div className="mt-4 pt-4 border-t">
-                <p className="text-sm text-gray-500">Contractor</p>
-                <p className="font-semibold">{project.contractorName}</p>
-                {project.contractorContact && (
-                  <p className="text-sm text-gray-600">{project.contractorContact}</p>
-                )}
-              </div>
-            )}
-
-            {(user?.role === 'admin' || user?.role === 'superadmin') && (
-              <div className="mt-4 pt-4 border-t">
-                <button
-                  onClick={() => handleEdit(project)}
-                  className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition"
-                >
-                  Update Project
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {projects.length === 0 && (
-        <div className="bg-white p-12 rounded-xl shadow-sm border border-gray-100 text-center">
-          <div className="text-6xl mb-4">🏗️</div>
-          <h3 className="text-xl font-semibold text-gray-900 mb-2">No projects yet</h3>
-          <p className="text-gray-500">Create your first development project to get started</p>
-        </div>
+      {editing && (
+        <ProjectForm
+          project={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); loadProjects(); }}
+        />
       )}
-    </div>
+    </Page>
   );
 };
 

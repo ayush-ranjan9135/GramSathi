@@ -1,16 +1,80 @@
 import React, { useContext, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { toast } from 'react-toastify';
+import { LuCalendarDays, LuCheck, LuClock, LuDownload, LuMapPin, LuMegaphone } from 'react-icons/lu';
 import { AuthContext } from '../context/AuthContext';
 import { getComplaintStats, getComplaints, getProjectStats, getFundStats, getUpcomingEvents, updateComplaint } from '../services/api';
-import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
-import { toast } from 'react-toastify';
-import { FaDownload, FaCheck, FaEye, FaTimes, FaCalendar, FaClock, FaMapMarkerAlt } from 'react-icons/fa';
+import { BarList, Badge, Card, EmptyState, Modal, Page, PageHeader, PriorityLabel, Progress, Skeleton, StatRow, StatusBadge } from '../components/ui';
+import EventDate from '../components/EventDate';
+import { downloadCsv, formatDate, formatTime, isAdmin, relativeDay, rupees } from '../utils/format';
+
+const toBars = (rows, key) => (rows || []).map((row) => ({ label: row._id, value: row[key] }));
+
+const FundSummary = ({ funds, loading }) => {
+  const received = funds?.totalReceived || 0;
+  const spent = funds?.totalSpent || 0;
+  const share = received ? Math.round((spent / received) * 100) : 0;
+  return (
+    <section className="mb-6 overflow-hidden rounded-card bg-neel-800 p-6 text-white sm:p-7">
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+        <div>
+          <p className="font-medium text-neel-200">Balance available</p>
+          <p className="mt-1 font-display text-[44px] font-bold leading-none tracking-[-0.02em] sm:text-[54px]">
+            {loading ? <Skeleton className="mt-2 h-11 w-56 !bg-neel-700" /> : rupees(funds?.balance)}
+          </p>
+        </div>
+        <dl className="flex gap-8 sm:gap-10">
+          <div>
+            <dt className="text-sm text-neel-200">Received</dt>
+            <dd className="mt-0.5 font-display text-2xl font-semibold">{rupees(received)}</dd>
+          </div>
+          <div>
+            <dt className="flex items-center gap-2 text-sm text-neel-200"><span className="h-2 w-2 rounded-full bg-sarson-400" />Spent on projects</dt>
+            <dd className="mt-0.5 font-display text-2xl font-semibold">{rupees(spent)}</dd>
+          </div>
+        </dl>
+      </div>
+      <Progress value={share} tone="bg-sarson-400" className="mt-6 !h-2.5 !bg-neel-600" label="Share of funds spent" />
+      <p className="mt-2 text-sm text-neel-200">{share}% of funds received have been spent</p>
+    </section>
+  );
+};
+
+const ProjectProgress = ({ projects }) => {
+  const total = projects?.total || 0;
+  const rows = [
+    { label: 'Completed', value: projects?.completed || 0, tone: 'bg-dhaan-500' },
+    { label: 'Ongoing', value: projects?.ongoing || 0, tone: 'bg-neel-500' },
+    { label: 'Planned or delayed', value: total - (projects?.completed || 0) - (projects?.ongoing || 0), tone: 'bg-ink-300' },
+  ];
+  return (
+    <>
+      <p className="font-display text-4xl font-bold leading-none">
+        {total}<span className="ml-2 font-sans text-base font-medium text-ink-500">{total === 1 ? 'project' : 'projects'} in total</span>
+      </p>
+      <div className="mt-5 flex h-3 gap-0.5 overflow-hidden rounded-full bg-ink-100" aria-hidden="true">
+        {rows.map(({ label, value, tone }) => value > 0 && <div key={label} className={tone} style={{ flexGrow: value }} />)}
+      </div>
+      <dl className="mt-5 space-y-3">
+        {rows.map(({ label, value, tone }) => (
+          <div key={label} className="flex items-center justify-between">
+            <dt className="flex items-center gap-2.5 text-ink-600"><span className={`h-2.5 w-2.5 rounded-full ${tone}`} />{label}</dt>
+            <dd className="font-bold">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+};
 
 const Dashboard = () => {
   const { user } = useContext(AuthContext);
+  const admin = isAdmin(user);
   const [stats, setStats] = useState({});
   const [events, setEvents] = useState([]);
-  const [recentComplaints, setRecentComplaints] = useState([]);
+  const [complaints, setComplaints] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     loadDashboard();
@@ -19,20 +83,22 @@ const Dashboard = () => {
 
   const loadDashboard = async () => {
     try {
-      if (user?.role === 'admin' || user?.role === 'superadmin') {
-        const [complaints, projects, funds, complaintsList] = await Promise.all([
-          getComplaintStats(),
-          getProjectStats(),
-          getFundStats(),
-          getComplaints()
-        ]);
-        setStats({ complaints: complaints.data, projects: projects.data, funds: funds.data });
-        setRecentComplaints(complaintsList.data.slice(0, 5));
+      const [complaintList, upcoming, ...adminStats] = await Promise.all([
+        getComplaints(),
+        getUpcomingEvents(),
+        ...(admin ? [getComplaintStats(), getProjectStats(), getFundStats()] : []),
+      ]);
+      setComplaints(complaintList.data);
+      setEvents(upcoming.data.slice(0, 3));
+      if (admin) {
+        const [complaintStats, projects, funds] = adminStats;
+        setStats({ complaints: complaintStats.data, projects: projects.data, funds: funds.data });
       }
-      const { data } = await getUpcomingEvents();
-      setEvents(data.slice(0, 3));
     } catch (error) {
       console.error(error);
+      toast.error('Some dashboard data could not be loaded');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -46,275 +112,137 @@ const Dashboard = () => {
     }
   };
 
-  const getTimeUntil = (date) => {
-    const diff = new Date(date) - new Date();
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-    return days > 0 ? `${days} days` : 'Today';
-  };
+  const exportFunds = () => downloadCsv('gramsathi-funds-by-category.csv', [
+    ['Category', 'Amount (INR)'],
+    ...toBars(stats.funds?.categoryWise, 'total').map(({ label, value }) => [label, value]),
+  ]);
 
-  const getPriorityColor = (priority) => {
-    const colors = { Low: 'bg-green-100 text-green-800', Medium: 'bg-yellow-100 text-yellow-800', High: 'bg-red-100 text-red-800' };
-    return colors[priority] || 'bg-gray-100 text-gray-800';
-  };
-
-  const getStatusColor = (status) => {
-    const colors = {
-      Pending: 'bg-yellow-100 text-yellow-800',
-      'In Progress': 'bg-blue-100 text-blue-800',
-      Resolved: 'bg-green-100 text-green-800'
-    };
-    return colors[status] || 'bg-gray-100 text-gray-800';
-  };
-
-  const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
+  const count = (status) => complaints.filter((complaint) => complaint.status === status).length;
+  const recent = complaints.slice(0, 5);
+  const resident = user?.role === 'villager';
 
   return (
-    <div className="min-h-screen bg-slate-50 p-8">
-      {/* Page Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Dashboard</h1>
-        <p className="text-gray-600">Welcome back, {user?.name}</p>
-        <div className="h-px bg-gray-200 mt-6"></div>
-      </div>
+    <Page>
+      <PageHeader
+        title={`Namaste, ${user?.name?.split(' ')[0] || ''}`}
+        description={admin ? "Here's where the village's work stands." : resident ? 'Your complaints and what is coming up in the village.' : 'Complaints that need work, and what is coming up.'}
+        action={resident && <Link to="/complaints" className="btn btn-primary"><LuMegaphone className="text-lg" />Report a problem</Link>}
+      />
 
-      {(user?.role === 'admin' || user?.role === 'superadmin') ? (
-        <>
-          {/* Fund Analytics */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-            <div className="bg-gradient-to-br from-blue-500 to-blue-600 p-6 rounded-xl shadow-sm text-white">
-              <h3 className="text-sm opacity-90 mb-1">Total Received</h3>
-              <p className="text-3xl font-bold">₹{stats.funds?.totalReceived?.toLocaleString() || 0}</p>
-            </div>
-            <div className="bg-gradient-to-br from-orange-500 to-orange-600 p-6 rounded-xl shadow-sm text-white">
-              <h3 className="text-sm opacity-90 mb-1">Total Spent</h3>
-              <p className="text-3xl font-bold">₹{stats.funds?.totalSpent?.toLocaleString() || 0}</p>
-            </div>
-            <div className="bg-gradient-to-br from-green-500 to-green-600 p-6 rounded-xl shadow-sm text-white">
-              <h3 className="text-sm opacity-90 mb-1">Balance</h3>
-              <p className="text-3xl font-bold">₹{stats.funds?.balance?.toLocaleString() || 0}</p>
-            </div>
-          </div>
+      {admin && <FundSummary funds={stats.funds} loading={loading} />}
 
-          {/* Recent Complaints Table */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-8">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="text-xl font-bold">Recent Complaints</h3>
-              <button className="text-blue-600 hover:underline text-sm">View All</button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">Title</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">Category</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">Priority</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">Status</th>
-                    <th className="px-4 py-3 text-left text-sm font-semibold">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentComplaints.map((complaint) => (
-                    <tr key={complaint._id} className="border-t hover:bg-gray-50">
-                      <td className="px-4 py-3">{complaint.title}</td>
-                      <td className="px-4 py-3">{complaint.category}</td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded-full text-xs ${getPriorityColor(complaint.priority)}`}>
-                          {complaint.priority}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded-full text-xs ${getStatusColor(complaint.status)}`}>
-                          {complaint.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        {complaint.status !== 'Resolved' && (
-                          <button
-                            onClick={() => handleResolve(complaint._id)}
-                            className="flex items-center gap-1 px-3 py-1 bg-green-500 text-white rounded hover:bg-green-600 text-sm"
-                          >
-                            <FaCheck /> Resolve
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+      <StatRow
+        loading={loading}
+        items={[
+          { label: resident ? 'Your complaints' : 'All complaints', value: complaints.length },
+          { label: 'Pending', value: count('Pending'), dot: 'bg-sarson-400' },
+          { label: 'In progress', value: count('In Progress') + count('Assigned'), dot: 'bg-neel-500' },
+          { label: 'Resolved', value: count('Resolved'), dot: 'bg-dhaan-500' },
+        ]}
+      />
 
-          {/* Charts Section */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="text-xl font-bold">Fund Distribution</h3>
-                <button className="flex items-center gap-2 px-3 py-1 bg-blue-500 text-white rounded hover:bg-blue-600 text-sm">
-                  <FaDownload /> Export
-                </button>
-              </div>
-              <ResponsiveContainer width="100%" height={300}>
-                <PieChart>
-                  <Pie data={stats.funds?.categoryWise || []} dataKey="total" nameKey="_id" cx="50%" cy="50%" outerRadius={80} label>
-                    {(stats.funds?.categoryWise || []).map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-
-            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-              <h3 className="text-xl font-bold mb-4">Complaints by Category</h3>
-              <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={stats.complaints?.categoryStats || []}>
-                  <XAxis dataKey="_id" />
-                  <YAxis />
-                  <Tooltip />
-                  <Bar dataKey="count" fill="#2563eb" />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Development Progress */}
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-8">
-            <h3 className="text-xl font-bold mb-4">Development Progress</h3>
-            <div className="space-y-4">
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm font-medium">Total Projects</span>
-                  <span className="text-sm font-bold">{stats.projects?.total || 0}</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-3">
-                  <div className="bg-blue-600 h-3 rounded-full" style={{ width: '100%' }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm font-medium">Completed Projects</span>
-                  <span className="text-sm font-bold">{stats.projects?.completed || 0}</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-3">
-                  <div className="bg-green-600 h-3 rounded-full" style={{ width: `${(stats.projects?.completed / stats.projects?.total * 100) || 0}%` }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-sm font-medium">Ongoing Projects</span>
-                  <span className="text-sm font-bold">{stats.projects?.ongoing || 0}</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-3">
-                  <div className="bg-yellow-600 h-3 rounded-full" style={{ width: `${(stats.projects?.ongoing / stats.projects?.total * 100) || 0}%` }} />
-                </div>
-              </div>
-            </div>
-          </div>
-        </>
-      ) : (
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-8">
-          <h3 className="text-xl font-bold mb-4">Your Activity</h3>
-          <p className="text-gray-600">View your complaints and track their status</p>
-        </div>
-      )}
-
-      {/* Upcoming Events */}
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-        <h3 className="text-xl font-bold mb-4">Upcoming Events</h3>
-        {events.length > 0 ? (
-          <div className="space-y-4">
-            {events.map((event) => (
-              <div key={event._id} className="flex items-center justify-between p-4 bg-gradient-to-r from-blue-50 to-purple-50 rounded-lg border-l-4 border-blue-500 hover:shadow-md transition-all">
-                <div className="flex-1">
-                  <h4 className="font-bold text-lg">{event.title}</h4>
-                  <p className="text-sm text-gray-600">{new Date(event.date).toLocaleDateString()} at {event.time}</p>
-                  <p className="text-sm text-gray-500">{event.location}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="text-center">
-                    <p className="text-2xl font-bold text-blue-600">{getTimeUntil(event.date)}</p>
-                    <p className="text-xs text-gray-500">remaining</p>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card
+          className="lg:col-span-2"
+          title={resident ? 'Your recent complaints' : 'Recent complaints'}
+          action={<Link to="/complaints" className="link text-sm">View all</Link>}
+          bodyClass=""
+        >
+          {loading ? (
+            <div className="space-y-5 p-6">{[1, 2, 3].map((n) => <Skeleton key={n} className="h-9" />)}</div>
+          ) : recent.length ? (
+            <ul className="divide-y divide-ink-100">
+              {recent.map((complaint) => (
+                <li key={complaint._id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 sm:px-6">
+                  <div className="min-w-[200px] flex-1">
+                    <p className="font-semibold leading-snug">{complaint.title}</p>
+                    <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-ink-500">
+                      <span>{complaint.category}</span>
+                      <PriorityLabel priority={complaint.priority} />
+                      <span>{formatDate(complaint.createdAt, { day: 'numeric', month: 'short' })}</span>
+                    </p>
                   </div>
-                  <button 
-                    onClick={() => setSelectedEvent(event)}
-                    className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 flex items-center gap-2 transition-all"
-                  >
-                    <FaEye /> Details
+                  <StatusBadge status={complaint.status} />
+                  {admin && (complaint.status === 'Resolved' || complaint.status === 'Rejected'
+                    ? <span className="hidden w-[98px] sm:block" />
+                    : (
+                      <button type="button" onClick={() => handleResolve(complaint._id)} className="btn btn-sm btn-secondary" aria-label={`Resolve: ${complaint.title}`}>
+                        <LuCheck className="text-base text-dhaan-600" /> Resolve
+                      </button>
+                    ))}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState bare icon={LuMegaphone} title="No complaints yet">
+              {resident ? 'When something in the village needs fixing, report it here and follow its status.' : 'Complaints from residents will appear here.'}
+            </EmptyState>
+          )}
+        </Card>
+
+        <Card title="Upcoming events" action={<Link to="/events" className="link text-sm">View all</Link>} bodyClass="p-2.5">
+          {loading ? (
+            <div className="space-y-4 p-3">{[1, 2, 3].map((n) => <Skeleton key={n} className="h-14" />)}</div>
+          ) : events.length ? (
+            <ul>
+              {events.map((event) => (
+                <li key={event._id}>
+                  <button type="button" onClick={() => setSelectedEvent(event)} className="flex w-full items-center gap-4 rounded-lg p-2.5 text-left transition hover:bg-ink-50">
+                    <EventDate date={event.date} />
+                    <span className="min-w-0">
+                      <span className="block font-semibold leading-snug">{event.title}</span>
+                      <span className="mt-0.5 block text-[13px] text-ink-500">{relativeDay(event.date)}, {formatTime(event.time)}</span>
+                    </span>
                   </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-center py-8">
-            <div className="text-5xl mb-3">📅</div>
-            <p className="text-gray-500">No upcoming events</p>
-          </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState bare icon={LuCalendarDays} title="No upcoming events">Meetings and camps will show here once they are scheduled.</EmptyState>
+          )}
+        </Card>
+
+        {admin && !loading && (
+          <>
+            <Card
+              title="Funds by category"
+              action={stats.funds?.categoryWise?.length > 0 && (
+                <button type="button" onClick={exportFunds} className="btn btn-sm btn-quiet -mr-2"><LuDownload className="text-base" /> Export</button>
+              )}
+            >
+              <BarList data={toBars(stats.funds?.categoryWise, 'total')} format={rupees} empty="No fund entries yet." />
+            </Card>
+            <Card title="Complaints by category">
+              <BarList data={toBars(stats.complaints?.categoryStats, 'count')} empty="No complaints yet." />
+            </Card>
+            <Card title="Project progress"><ProjectProgress projects={stats.projects} /></Card>
+          </>
         )}
       </div>
 
-      {/* Event Details Modal */}
       {selectedEvent && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={() => setSelectedEvent(null)}>
-          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <div className="bg-gradient-to-r from-blue-600 to-blue-700 p-6 text-white relative">
-              <button 
-                onClick={() => setSelectedEvent(null)}
-                className="absolute top-4 right-4 text-white hover:bg-white hover:bg-opacity-20 rounded-full p-2 transition-all"
-              >
-                <FaTimes className="text-xl" />
-              </button>
-              <h2 className="text-2xl font-bold pr-10">{selectedEvent.title}</h2>
-              <span className="inline-block mt-2 px-3 py-1 bg-white bg-opacity-20 rounded-full text-sm">
-                {selectedEvent.type}
-              </span>
-            </div>
-            <div className="p-6">
-              <div className="mb-6">
-                <h3 className="text-sm font-semibold text-gray-500 uppercase mb-2">Description</h3>
-                <p className="text-gray-700 leading-relaxed">{selectedEvent.description}</p>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                <div className="flex items-start gap-3">
-                  <div className="bg-blue-100 p-3 rounded-lg">
-                    <FaCalendar className="text-blue-600 text-xl" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Date</p>
-                    <p className="font-semibold text-gray-900">{new Date(selectedEvent.date).toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <div className="bg-blue-100 p-3 rounded-lg">
-                    <FaClock className="text-blue-600 text-xl" />
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Time</p>
-                    <p className="font-semibold text-gray-900">{selectedEvent.time}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 mb-6">
-                <div className="bg-blue-100 p-3 rounded-lg">
-                  <FaMapMarkerAlt className="text-blue-600 text-xl" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Location</p>
-                  <p className="font-semibold text-gray-900">{selectedEvent.location}</p>
-                </div>
-              </div>
-              <div className="bg-blue-50 border-l-4 border-blue-500 p-4 rounded">
-                <p className="text-sm text-blue-800">
-                  <span className="font-semibold">Time Remaining:</span> {getTimeUntil(selectedEvent.date)}
-                </p>
-              </div>
-            </div>
+        <Modal title={selectedEvent.title} onClose={() => setSelectedEvent(null)}>
+          <div className="flex flex-wrap gap-2">
+            <Badge tone="neel">{selectedEvent.type}</Badge>
+            <Badge tone="dhaan">{relativeDay(selectedEvent.date)}</Badge>
           </div>
-        </div>
+          <p className="mt-4 whitespace-pre-line text-ink-700">{selectedEvent.description}</p>
+          <dl className="mt-6 space-y-3 border-t border-ink-100 pt-5">
+            {[
+              [LuCalendarDays, 'Date', formatDate(selectedEvent.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })],
+              [LuClock, 'Time', formatTime(selectedEvent.time)],
+              [LuMapPin, 'Place', selectedEvent.location],
+            ].map(([Icon, label, value]) => (
+              <div key={label} className="flex items-center gap-3">
+                <Icon className="text-xl text-neel-500" aria-hidden="true" />
+                <dt className="w-14 text-ink-500">{label}</dt>
+                <dd className="font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Modal>
       )}
-    </div>
+    </Page>
   );
 };
 

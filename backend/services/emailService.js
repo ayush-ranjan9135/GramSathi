@@ -1,4 +1,4 @@
-import { BrevoClient } from '@getbrevo/brevo';
+import * as SibApiV3Sdk from '@getbrevo/brevo';
 
 const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
@@ -7,24 +7,28 @@ const generateOTP = () => {
 const sendEmailOTP = async (email, otp) => {
   try {
     const apiKey = process.env.BREVO_API_KEY;
-    
+
     if (!apiKey || apiKey.trim() === '') {
       console.log('⚠️  BREVO_API_KEY not configured');
       return { success: false, error: 'Brevo API key not configured' };
     }
 
-    const client = new BrevoClient({ apiKey });
-    
-    const senderEmail = process.env.EMAIL_USER || process.env.BREVO_SENDER_EMAIL || 'no-reply@gramsathi.in';
+    // ── Brevo SDK v4 correct initialization ──────────────────────────
+    const apiInstance = new SibApiV3Sdk.TransactionalEmailsApi();
+    apiInstance.authentications['api-key'].apiKey = apiKey;
+    // ─────────────────────────────────────────────────────────────────
 
-    const emailData = {
-      sender: { 
-        name: 'GramSathi',
-        email: senderEmail
-      },
-      to: [{ email }],
-      subject: '🔐 Your GramSathi Verification Code',
-      htmlContent: `
+    const senderEmail =
+      process.env.EMAIL_USER ||
+      process.env.BREVO_SENDER_EMAIL ||
+      'no-reply@gramsathi.in';
+
+    const sendSmtpEmail = new SibApiV3Sdk.SendSmtpEmail();
+
+    sendSmtpEmail.sender   = { name: 'GramSathi', email: senderEmail };
+    sendSmtpEmail.to       = [{ email }];
+    sendSmtpEmail.subject  = '🔐 Your GramSathi Verification Code';
+    sendSmtpEmail.htmlContent = `
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -91,12 +95,11 @@ const sendEmailOTP = async (email, otp) => {
   </table>
 </body>
 </html>
-      `
-    };
+    `;
 
-    const response = await client.transactionalEmails.sendTransacEmail(emailData);
-    console.log('✅ Brevo Email sent:', response.messageId);
-    return { success: true, messageId: response.messageId };
+    const response = await apiInstance.sendTransacEmail(sendSmtpEmail);
+    console.log('✅ Brevo Email sent:', response.body?.messageId || response.messageId || 'sent');
+    return { success: true, messageId: response.body?.messageId || response.messageId };
   } catch (error) {
     console.error('❌ Brevo Email error:', error.message || error);
     return { success: false, error: error.message || 'API Error' };
@@ -105,5 +108,3 @@ const sendEmailOTP = async (email, otp) => {
 
 export { generateOTP, sendEmailOTP };
 export default { generateOTP, sendEmailOTP };
-
-

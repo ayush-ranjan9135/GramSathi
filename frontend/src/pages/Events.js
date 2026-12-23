@@ -1,20 +1,72 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { toast } from 'react-toastify';
+import { LuCalendarDays, LuClock, LuMapPin, LuPlus, LuTrash2 } from 'react-icons/lu';
 import { getEvents, createEvent, deleteEvent } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
-import { toast } from 'react-toastify';
-import { FaClock, FaMapMarkerAlt, FaTrash, FaPlus, FaSearch, FaFilter } from 'react-icons/fa';
+import { ConfirmDialog, EmptyState, Field, Modal, Page, PageHeader, Select, SkeletonList, StatRow, StatusBadge, SubmitButton, Toolbar } from '../components/ui';
+import EventDate from '../components/EventDate';
+import { daysUntil, formatTime, isAdmin } from '../utils/format';
+
+const EMPTY_FORM = { title: '', description: '', date: '', time: '', location: '', type: 'Meeting' };
+const TYPES = [{ value: 'Meeting', label: 'Gram Sabha meeting' }, 'Health Camp', 'Cultural Program', 'Vaccination Drive', 'Other'];
+
+const statusOf = ({ date }) => {
+  const days = daysUntil(date);
+  if (days > 0) return 'Upcoming';
+  return days === 0 ? 'Today' : 'Past';
+};
+
+const EventForm = ({ onClose, onSaved }) => {
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const bind = (field) => ({ value: formData[field], onChange: (e) => setFormData({ ...formData, [field]: e.target.value }) });
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await createEvent(formData);
+      toast.success('Event created successfully');
+      onSaved();
+    } catch (error) {
+      toast.error('Failed to create event');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="New event" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <Field label="Event title"><input type="text" className="input" required {...bind('title')} /></Field>
+        <Field label="Type"><Select options={TYPES} {...bind('type')} /></Field>
+        <Field label="Description"><textarea className="input" rows="3" required {...bind('description')} /></Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Date"><input type="date" className="input" required {...bind('date')} /></Field>
+          <Field label="Time"><input type="time" className="input" required {...bind('time')} /></Field>
+        </div>
+        <Field label="Place" hint="Everyone in the village gets a notification when you create the event.">
+          <input type="text" className="input" required {...bind('location')} />
+        </Field>
+        <div className="flex justify-end gap-3 pt-1">
+          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
+          <SubmitButton busy={saving} busyLabel="Creating">Create event</SubmitButton>
+        </div>
+      </form>
+    </Modal>
+  );
+};
 
 const Events = () => {
   const { user } = useContext(AuthContext);
+  const admin = isAdmin(user);
   const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({
-    title: '', description: '', date: '', time: '', location: '', type: 'Meeting'
-  });
+  const [deleting, setDeleting] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterType, setFilterType] = useState('All');
 
-  useEffect(() => {
-    loadEvents();
-  }, []);
+  useEffect(() => { loadEvents(); }, []);
 
   const loadEvents = async () => {
     try {
@@ -22,290 +74,97 @@ const Events = () => {
       setEvents(data);
     } catch (error) {
       toast.error('Failed to load events');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleDelete = async () => {
+    const { _id } = deleting;
+    setDeleting(null);
     try {
-      await createEvent(formData);
-      toast.success('Event created successfully');
-      setShowForm(false);
-      setFormData({ title: '', description: '', date: '', time: '', location: '', type: 'Meeting' });
+      await deleteEvent(_id);
+      toast.success('Event deleted successfully');
       loadEvents();
     } catch (error) {
-      toast.error('Failed to create event');
+      toast.error('Failed to delete event');
     }
   };
 
-  const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this event?')) {
-      try {
-        await deleteEvent(id);
-        toast.success('Event deleted successfully');
-        loadEvents();
-      } catch (error) {
-        toast.error('Failed to delete event');
-      }
-    }
-  };
-
-  const getEventTypeColor = (type) => {
-    const colors = {
-      Meeting: 'bg-blue-100 text-blue-800',
-      'Health Camp': 'bg-green-100 text-green-800',
-      'Cultural Program': 'bg-purple-100 text-purple-800',
-      'Vaccination Drive': 'bg-red-100 text-red-800',
-      Other: 'bg-gray-100 text-gray-800'
-    };
-    return colors[type] || 'bg-gray-100 text-gray-800';
-  };
-
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState('All');
-
-  const getEventStatus = (date) => {
-    const eventDate = new Date(date);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    eventDate.setHours(0, 0, 0, 0);
-    
-    if (eventDate > today) return 'upcoming';
-    if (eventDate.getTime() === today.getTime()) return 'ongoing';
-    return 'completed';
-  };
-
-  const filteredEvents = events.filter(event => {
-    const matchesSearch = event.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         event.description.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesFilter = filterType === 'All' || 
-                         event.type === filterType || 
-                         (filterType === 'Upcoming' && getEventStatus(event.date) === 'upcoming') ||
-                         (filterType === 'Completed' && getEventStatus(event.date) === 'completed');
-    return matchesSearch && matchesFilter;
-  });
-
-  const stats = {
-    total: events.length,
-    upcoming: events.filter(e => getEventStatus(e.date) === 'upcoming').length,
-    completed: events.filter(e => getEventStatus(e.date) === 'completed').length
-  };
+  const term = searchTerm.toLowerCase();
+  const filtered = events
+    .filter((event) =>
+      (event.title.toLowerCase().includes(term) || event.description.toLowerCase().includes(term))
+      && (filterType === 'All' || event.type === filterType || statusOf(event) === filterType))
+    // Coming events first, soonest at the top; past events after, latest first
+    .sort((a, b) => {
+      const [da, db] = [daysUntil(a.date), daysUntil(b.date)];
+      if ((da < 0) !== (db < 0)) return da < 0 ? 1 : -1;
+      return da < 0 ? db - da : da - db;
+    });
+  const isFiltered = searchTerm || filterType !== 'All';
+  const count = (status) => events.filter((event) => statusOf(event) === status).length;
+  const addButton = admin && <button type="button" onClick={() => setShowForm(true)} className="btn btn-primary"><LuPlus className="text-lg" />New event</button>;
 
   return (
-    <div className="min-h-screen bg-slate-50 p-8">
-      {/* Page Header */}
-      <div className="mb-8">
-        <div className="flex justify-between items-start mb-2">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">Village Events</h1>
-            <p className="text-gray-600">Manage and track all village programs and meetings</p>
-          </div>
-          {(user?.role === 'admin' || user?.role === 'superadmin') && (
-            <button
-              onClick={() => setShowForm(!showForm)}
-              className="bg-blue-600 text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 transition-all flex items-center gap-2 shadow-sm"
-            >
-              <FaPlus className="text-sm" />
-              {showForm ? 'Cancel' : 'Add Event'}
-            </button>
-          )}
-        </div>
-        <div className="h-px bg-gray-200 mt-6"></div>
-      </div>
+    <Page>
+      <PageHeader title="Events" description="Gram Sabha meetings, health camps and village programmes." action={addButton} />
 
-      {/* Summary Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-600 mb-1">Total Events</div>
-          <div className="text-3xl font-bold text-gray-900">{stats.total}</div>
-        </div>
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-600 mb-1">Upcoming</div>
-          <div className="text-3xl font-bold text-green-600">{stats.upcoming}</div>
-        </div>
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-600 mb-1">Completed</div>
-          <div className="text-3xl font-bold text-gray-500">{stats.completed}</div>
-        </div>
-      </div>
+      <StatRow
+        loading={loading}
+        items={[
+          { label: 'All events', value: events.length },
+          { label: 'Coming up', value: count('Upcoming') + count('Today'), dot: 'bg-neel-500' },
+          { label: 'Past', value: count('Past'), dot: 'bg-ink-300' },
+        ]}
+      />
 
-      {/* Search & Filter */}
-      <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 mb-6 flex flex-col md:flex-row gap-4">
-        <div className="flex-1 relative">
-          <FaSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search events..."
-            className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-        <div className="relative">
-          <FaFilter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-          <select
-            className="pl-10 pr-8 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent appearance-none bg-white cursor-pointer"
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-          >
-            <option value="All">All Events</option>
-            <option value="Upcoming">Upcoming</option>
-            <option value="Completed">Completed</option>
-            <option value="Meeting">Meeting</option>
-            <option value="Health Camp">Health Camp</option>
-            <option value="Cultural Program">Cultural</option>
-            <option value="Vaccination Drive">Vaccination</option>
-            <option value="Other">Other</option>
-          </select>
-        </div>
-      </div>
+      <Toolbar search={searchTerm} onSearch={setSearchTerm} placeholder="Search events">
+        <Select
+          aria-label="Filter events"
+          value={filterType}
+          onChange={(e) => setFilterType(e.target.value)}
+          options={[{ value: 'All', label: 'All events' }, 'Upcoming', 'Past', ...TYPES]}
+        />
+      </Toolbar>
 
-      {showForm && (
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
-          <h2 className="text-xl font-bold mb-4">Create New Event</h2>
-          <form onSubmit={handleSubmit}>
-            <input
-              type="text"
-              placeholder="Event Title"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.title}
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              required
-            />
-            <textarea
-              placeholder="Description"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              rows="3"
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              required
-            />
-            <div className="grid grid-cols-2 gap-4 mb-4">
-              <input
-                type="date"
-                className="w-full px-4 py-2 border rounded-lg"
-                value={formData.date}
-                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                required
-              />
-              <input
-                type="time"
-                className="w-full px-4 py-2 border rounded-lg"
-                value={formData.time}
-                onChange={(e) => setFormData({ ...formData, time: e.target.value })}
-                required
-              />
-            </div>
-            <input
-              type="text"
-              placeholder="Location"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.location}
-              onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-              required
-            />
-            <select
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.type}
-              onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-            >
-              <option value="Meeting">Gram Sabha Meeting</option>
-              <option value="Health Camp">Health Camp</option>
-              <option value="Cultural Program">Cultural Program</option>
-              <option value="Vaccination Drive">Vaccination Drive</option>
-              <option value="Other">Other</option>
-            </select>
-            <button type="submit" className="bg-blue-600 text-white px-6 py-2.5 rounded-lg hover:bg-blue-700 transition-all">
-              Create Event
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Events Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {filteredEvents.map((event) => {
-          const eventDate = new Date(event.date);
-          const status = getEventStatus(event.date);
-          
-          return (
-            <div 
-              key={event._id} 
-              className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition-all duration-200 hover:scale-[1.01] flex"
-            >
-              {/* Date Box */}
-              <div className={`w-20 flex flex-col items-center justify-center text-white ${
-                status === 'upcoming' ? 'bg-gradient-to-br from-blue-500 to-blue-600' :
-                status === 'ongoing' ? 'bg-gradient-to-br from-green-500 to-green-600' :
-                'bg-gradient-to-br from-gray-400 to-gray-500'
-              }`}>
-                <div className="text-3xl font-bold">{eventDate.getDate()}</div>
-                <div className="text-xs uppercase tracking-wide">{eventDate.toLocaleDateString('en-US', { month: 'short' })}</div>
-              </div>
-
-              {/* Content */}
-              <div className="flex-1 p-6">
-                <div className="flex justify-between items-start mb-3">
-                  <h3 className="text-xl font-bold text-gray-900 leading-tight">{event.title}</h3>
-                  <div className="flex items-center gap-2 ml-2">
-                    {(user?.role === 'admin' || user?.role === 'superadmin') && (
-                      <button 
-                        onClick={() => handleDelete(event._id)} 
-                        className="text-gray-400 hover:text-red-500 transition-colors p-1"
-                      >
-                        <FaTrash className="text-sm" />
-                      </button>
-                    )}
-                  </div>
+      {loading ? <SkeletonList count={4} className="grid gap-5 md:grid-cols-2" /> : filtered.length ? (
+        <div className="grid gap-5 md:grid-cols-2">
+          {filtered.map((event) => (
+            <article key={event._id} className="card flex gap-5 p-5 transition-shadow hover:shadow-lift sm:p-6">
+              <EventDate date={event.date} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="text-xl font-semibold leading-snug">{event.title}</h2>
+                  {admin && (
+                    <button type="button" onClick={() => setDeleting(event)} className="icon-btn -mr-2 -mt-1.5 hover:!bg-laal-50 hover:!text-laal-600" aria-label={`Delete ${event.title}`}>
+                      <LuTrash2 className="text-lg" />
+                    </button>
+                  )}
                 </div>
-
-                {/* Status & Category */}
-                <div className="flex items-center gap-2 mb-3">
-                  <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
-                    status === 'upcoming' ? 'text-green-700' :
-                    status === 'ongoing' ? 'text-yellow-700' :
-                    'text-gray-500'
-                  }`}>
-                    <span className={`w-2 h-2 rounded-full ${
-                      status === 'upcoming' ? 'bg-green-500' :
-                      status === 'ongoing' ? 'bg-yellow-500' :
-                      'bg-gray-400'
-                    }`}></span>
-                    {status === 'upcoming' ? 'Upcoming' : status === 'ongoing' ? 'Ongoing' : 'Completed'}
-                  </span>
-                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${getEventTypeColor(event.type)}`}>
-                    {event.type}
-                  </span>
-                </div>
-
-                <p className="text-gray-600 text-sm mb-4 line-clamp-2">{event.description}</p>
-
-                {/* Event Details */}
-                <div className="space-y-2 text-sm text-gray-700">
-                  <div className="flex items-center gap-2">
-                    <FaClock className="text-blue-500 text-xs" />
-                    <span>{event.time}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <FaMapMarkerAlt className="text-blue-500 text-xs" />
-                    <span className="line-clamp-1">{event.location}</span>
-                  </div>
+                <p className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[13px] font-medium text-ink-500"><StatusBadge status={statusOf(event)} />{event.type}</p>
+                <p className="mt-3 text-ink-600">{event.description}</p>
+                <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-sm font-semibold text-ink-700">
+                  <span className="flex items-center gap-2"><LuClock className="text-neel-500" aria-hidden="true" />{formatTime(event.time)}</span>
+                  <span className="flex items-center gap-2"><LuMapPin className="text-neel-500" aria-hidden="true" />{event.location}</span>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Empty State */}
-      {filteredEvents.length === 0 && (
-        <div className="bg-white p-16 rounded-xl shadow-sm border border-gray-100 text-center">
-          <div className="text-6xl mb-4">📅</div>
-          <h3 className="text-xl font-semibold text-gray-900 mb-2">No events found</h3>
-          <p className="text-gray-500">{searchTerm || filterType !== 'All' ? 'Try adjusting your filters' : 'No events scheduled yet'}</p>
+            </article>
+          ))}
         </div>
+      ) : (
+        <EmptyState icon={LuCalendarDays} title={isFiltered ? 'No matching events' : 'No events yet'} action={!isFiltered && addButton}>
+          {isFiltered ? 'Try a different search or filter.' : 'Meetings, camps and programmes will be listed here.'}
+        </EmptyState>
       )}
-    </div>
+
+      {showForm && <EventForm onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); loadEvents(); }} />}
+      {deleting && (
+        <ConfirmDialog title="Delete this event?" confirmLabel="Delete event" onConfirm={handleDelete} onCancel={() => setDeleting(null)}>
+          "{deleting.title}" will be removed for everyone. This can't be undone.
+        </ConfirmDialog>
+      )}
+    </Page>
   );
 };
 

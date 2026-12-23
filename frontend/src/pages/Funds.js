@@ -1,22 +1,60 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { toast } from 'react-toastify';
+import { LuDownload, LuIndianRupee, LuPlus } from 'react-icons/lu';
 import { getFunds, getFundStats, createFund } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
-import { toast } from 'react-toastify';
-import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { BarList, Card, EmptyState, Field, Modal, Page, PageHeader, Select, Skeleton, StatRow, SubmitButton } from '../components/ui';
+import { downloadCsv, formatDate, isAdmin, rupees } from '../utils/format';
+
+const EMPTY_FORM = { schemeName: '', amount: '', category: 'Infrastructure', source: 'Government', description: '' };
+const toBars = (rows) => (rows || []).map(({ _id, total }) => ({ label: _id, value: total }));
+
+const FundForm = ({ onClose, onSaved }) => {
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const bind = (field) => ({ value: formData[field], onChange: (e) => setFormData({ ...formData, [field]: e.target.value }) });
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await createFund(formData);
+      toast.success('Fund entry added successfully');
+      onSaved();
+    } catch (error) {
+      toast.error('Failed to add fund entry');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="Add fund entry" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <Field label="Scheme or grant name"><input type="text" className="input" required {...bind('schemeName')} /></Field>
+        <Field label="Amount (₹)"><input type="number" min="0" className="input" required {...bind('amount')} /></Field>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Category"><Select options={['Infrastructure', 'Education', 'Healthcare', 'Sanitation', 'Agriculture', 'Other']} {...bind('category')} /></Field>
+          <Field label="Source"><Select options={['Government', 'State', 'Central', 'Donation']} {...bind('source')} /></Field>
+        </div>
+        <Field label="Description (optional)"><textarea className="input" rows="3" {...bind('description')} /></Field>
+        <div className="flex justify-end gap-3 pt-1">
+          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
+          <SubmitButton busy={saving} busyLabel="Adding">Add entry</SubmitButton>
+        </div>
+      </form>
+    </Modal>
+  );
+};
 
 const Funds = () => {
   const { user } = useContext(AuthContext);
+  const admin = isAdmin(user);
   const [funds, setFunds] = useState([]);
   const [stats, setStats] = useState({});
+  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [formData, setFormData] = useState({
-    schemeName: '', amount: '', category: 'Infrastructure', source: 'Government', description: ''
-  });
 
-  useEffect(() => {
-    loadFunds();
-    loadStats();
-  }, []);
+  useEffect(() => { loadAll(); }, []);
 
   const loadFunds = async () => {
     try {
@@ -36,171 +74,87 @@ const Funds = () => {
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await createFund(formData);
-      toast.success('Fund entry added successfully');
-      setShowForm(false);
-      setFormData({ schemeName: '', amount: '', category: 'Infrastructure', source: 'Government', description: '' });
-      loadFunds();
-      loadStats();
-    } catch (error) {
-      toast.error('Failed to add fund entry');
-    }
+  const loadAll = async () => {
+    await Promise.all([loadFunds(), loadStats()]);
+    setLoading(false);
   };
 
-  const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
+  const exportEntries = () => downloadCsv('gramsathi-fund-entries.csv', [
+    ['Scheme', 'Category', 'Source', 'Amount (INR)', 'Date', 'Description'],
+    ...funds.map((fund) => [fund.schemeName, fund.category, fund.source, fund.amount, formatDate(fund.date), fund.description]),
+  ]);
+
+  const addButton = admin && <button type="button" onClick={() => setShowForm(true)} className="btn btn-primary"><LuPlus className="text-lg" />Add fund entry</button>;
 
   return (
-    <div className="min-h-screen bg-slate-50 p-8">
-      {/* Page Header */}
-      <div className="mb-8">
-        <div className="flex justify-between items-start mb-2">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">Budget & Fund Transparency</h1>
-            <p className="text-gray-600">Track government funds and expenditure transparently</p>
-          </div>
-          {(user?.role === 'admin' || user?.role === 'superadmin') && (
-            <button
-              onClick={() => setShowForm(!showForm)}
-              className="bg-blue-600 text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 transition-all flex items-center gap-2 shadow-sm"
-            >
-              {showForm ? 'Cancel' : 'Add Fund Entry'}
-            </button>
-          )}
-        </div>
-        <div className="h-px bg-gray-200 mt-6"></div>
+    <Page>
+      <PageHeader title="Funds" description="Money received by the panchayat and what has been spent on projects." action={addButton} />
+
+      <StatRow
+        loading={loading}
+        items={[
+          { label: 'Received', value: rupees(stats.totalReceived), dot: 'bg-neel-500' },
+          { label: 'Spent on projects', value: rupees(stats.totalSpent), dot: 'bg-sarson-400' },
+          { label: 'Balance', value: rupees(stats.balance), dot: 'bg-dhaan-500' },
+        ]}
+      />
+
+      <div className="mb-6 grid gap-6 md:grid-cols-2">
+        {[['By category', stats.categoryWise], ['By source', stats.sourceWise]].map(([title, rows]) => (
+          <Card key={title} title={title}>
+            {loading
+              ? <div className="space-y-5">{[1, 2, 3].map((n) => <Skeleton key={n} className="h-8" />)}</div>
+              : <BarList data={toBars(rows)} format={rupees} empty="No fund entries yet." />}
+          </Card>
+        ))}
       </div>
 
-      {showForm && (
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
-          <h2 className="text-xl font-bold mb-4">Add Fund Entry</h2>
-          <form onSubmit={handleSubmit}>
-            <input
-              type="text"
-              placeholder="Scheme Name"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.schemeName}
-              onChange={(e) => setFormData({ ...formData, schemeName: e.target.value })}
-              required
-            />
-            <input
-              type="number"
-              placeholder="Amount"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.amount}
-              onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-              required
-            />
-            <select
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.category}
-              onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-            >
-              <option value="Infrastructure">Infrastructure</option>
-              <option value="Education">Education</option>
-              <option value="Healthcare">Healthcare</option>
-              <option value="Sanitation">Sanitation</option>
-              <option value="Agriculture">Agriculture</option>
-              <option value="Other">Other</option>
-            </select>
-            <select
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.source}
-              onChange={(e) => setFormData({ ...formData, source: e.target.value })}
-            >
-              <option value="Government">Government</option>
-              <option value="State">State</option>
-              <option value="Central">Central</option>
-              <option value="Donation">Donation</option>
-            </select>
-            <textarea
-              placeholder="Description"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              rows="3"
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-            />
-            <button type="submit" className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700">
-              Add Entry
-            </button>
-          </form>
-        </div>
+      {!loading && !funds.length ? (
+        <EmptyState icon={LuIndianRupee} title="No fund entries yet" action={addButton}>Grants and donations will be listed here once they are recorded.</EmptyState>
+      ) : (
+        <Card
+          title="Fund entries"
+          bodyClass=""
+          action={funds.length > 0 && <button type="button" onClick={exportEntries} className="btn btn-sm btn-quiet -mr-2"><LuDownload className="text-base" />Export</button>}
+        >
+          {loading ? <div className="p-6"><Skeleton className="h-24" /></div> : (
+            <>
+              <table className="hidden w-full text-left sm:table">
+                <thead className="text-sm text-ink-500">
+                  <tr className="[&>th]:px-6 [&>th]:py-3 [&>th]:font-medium">
+                    <th scope="col">Scheme</th><th scope="col">Category</th><th scope="col">Source</th><th scope="col">Date</th><th scope="col" className="text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {funds.map((fund) => (
+                    <tr key={fund._id} className="border-t border-ink-100 transition-colors hover:bg-ink-50 [&>td]:px-6 [&>td]:py-3.5">
+                      <td className="font-semibold">{fund.schemeName}</td>
+                      <td className="text-ink-600">{fund.category}</td>
+                      <td className="text-ink-600">{fund.source}</td>
+                      <td className="whitespace-nowrap text-ink-600">{formatDate(fund.date)}</td>
+                      <td className="text-right font-bold tabular-nums">{rupees(fund.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <ul className="divide-y divide-ink-100 sm:hidden">
+                {funds.map((fund) => (
+                  <li key={fund._id} className="flex justify-between gap-4 px-5 py-3.5">
+                    <div>
+                      <p className="font-semibold leading-snug">{fund.schemeName}</p>
+                      <p className="mt-0.5 text-[13px] text-ink-500">{fund.category}, {fund.source}, {formatDate(fund.date)}</p>
+                    </div>
+                    <p className="font-bold tabular-nums">{rupees(fund.amount)}</p>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Card>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 p-6 rounded-xl shadow-sm text-white">
-          <h3 className="text-sm opacity-90 mb-1">Total Funds Received</h3>
-          <p className="text-3xl font-bold">₹{stats.totalReceived?.toLocaleString() || 0}</p>
-        </div>
-        <div className="bg-gradient-to-br from-orange-500 to-orange-600 p-6 rounded-xl shadow-sm text-white">
-          <h3 className="text-sm opacity-90 mb-1">Total Spent</h3>
-          <p className="text-3xl font-bold">₹{stats.totalSpent?.toLocaleString() || 0}</p>
-        </div>
-        <div className="bg-gradient-to-br from-green-500 to-green-600 p-6 rounded-xl shadow-sm text-white">
-          <h3 className="text-sm opacity-90 mb-1">Balance</h3>
-          <p className="text-3xl font-bold">₹{stats.balance?.toLocaleString() || 0}</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <h3 className="text-xl font-bold mb-4">Category-wise Distribution</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <PieChart>
-              <Pie data={stats.categoryWise || []} dataKey="total" nameKey="_id" cx="50%" cy="50%" outerRadius={80} label>
-                {(stats.categoryWise || []).map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip />
-              <Legend />
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <h3 className="text-xl font-bold mb-4">Source-wise Funds</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={stats.sourceWise || []}>
-              <XAxis dataKey="_id" />
-              <YAxis />
-              <Tooltip />
-              <Bar dataKey="total" fill="#2563eb" />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-        <h3 className="text-xl font-bold mb-4">Fund Entries</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-4 py-3 text-left">Scheme Name</th>
-                <th className="px-4 py-3 text-left">Category</th>
-                <th className="px-4 py-3 text-left">Amount</th>
-                <th className="px-4 py-3 text-left">Source</th>
-                <th className="px-4 py-3 text-left">Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {funds.map((fund) => (
-                <tr key={fund._id} className="border-t">
-                  <td className="px-4 py-3">{fund.schemeName}</td>
-                  <td className="px-4 py-3">{fund.category}</td>
-                  <td className="px-4 py-3 font-bold">₹{fund.amount.toLocaleString()}</td>
-                  <td className="px-4 py-3">{fund.source}</td>
-                  <td className="px-4 py-3">{new Date(fund.date).toLocaleDateString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+      {showForm && <FundForm onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); loadAll(); }} />}
+    </Page>
   );
 };
 

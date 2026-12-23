@@ -1,25 +1,173 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { toast } from 'react-toastify';
+import { LuCalendarDays, LuImage, LuMapPin, LuMegaphone, LuPlus, LuUser } from 'react-icons/lu';
 import { getComplaints, createComplaint, updateComplaint } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
-import { toast } from 'react-toastify';
-import { FaPlus, FaSearch, FaFilter, FaMapMarkerAlt, FaClock } from 'react-icons/fa';
+import { EmptyState, Field, Modal, Page, PageHeader, PriorityLabel, Select, SkeletonList, StatRow, StatusBadge, SubmitButton, Toolbar } from '../components/ui';
+import { COMPLAINT_CATEGORIES, COMPLAINT_ICONS } from '../components/categories';
+import { formatDate, isAdmin, isStaff } from '../utils/format';
+
+const EMPTY_FORM = { title: '', description: '', category: 'Water', priority: 'Medium', address: '', photo: '' };
+
+const ComplaintForm = ({ onClose, onCreated }) => {
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const set = (field) => (e) => setFormData((current) => ({ ...current, [field]: e.target.value }));
+
+  const handlePhotoChange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => setFormData((current) => ({ ...current, photo: reader.result }));
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const { photo, ...complaint } = formData;
+      // The API stores photos as a list
+      await createComplaint({ ...complaint, photos: photo ? [photo] : [] });
+      toast.success('Complaint submitted successfully');
+      onCreated();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to submit complaint');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="Report a problem" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <Field label="What is the problem?">
+          <input type="text" className="input" placeholder="Handpump near the school is broken" value={formData.title} onChange={set('title')} required />
+        </Field>
+        <Field label="Details">
+          <textarea className="input" rows="4" placeholder="Since when, and who is affected?" value={formData.description} onChange={set('description')} required />
+        </Field>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Category"><Select options={COMPLAINT_CATEGORIES} value={formData.category} onChange={set('category')} /></Field>
+          <Field label="Priority"><Select options={['Low', 'Medium', 'High']} value={formData.priority} onChange={set('priority')} /></Field>
+        </div>
+        <Field label="Place (optional)">
+          <input type="text" className="input" placeholder="Ward, street or landmark" value={formData.address} onChange={set('address')} />
+        </Field>
+        <div>
+          <span className="field-label">Photo (optional)</span>
+          <label className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-ink-300 p-3 transition focus-within:border-neel-500 focus-within:ring-4 focus-within:ring-neel-500/15 hover:border-neel-400 hover:bg-neel-50">
+            {formData.photo
+              ? <img src={formData.photo} alt="Selected" className="h-16 w-20 rounded-md object-cover" />
+              : <span className="flex h-16 w-20 items-center justify-center rounded-md bg-ink-100 text-2xl text-ink-500"><LuImage aria-hidden="true" /></span>}
+            <span className="font-semibold text-neel-600">{formData.photo ? 'Choose a different photo' : 'Add a photo'}</span>
+            <input type="file" accept="image/*" className="sr-only" onChange={handlePhotoChange} />
+          </label>
+        </div>
+        <div className="flex justify-end gap-3 pt-1">
+          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
+          <SubmitButton busy={saving} busyLabel="Submitting">Submit complaint</SubmitButton>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+const ResolveForm = ({ complaint, onClose, onResolve }) => {
+  const [note, setNote] = useState('');
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (note.trim()) onResolve(complaint._id, note);
+    else toast.error('Please enter resolution note');
+  };
+  return (
+    <Modal title="Mark as resolved" onClose={onClose} size="max-w-lg">
+      <form onSubmit={handleSubmit}>
+        <p className="mb-4 text-ink-600">{complaint.title}</p>
+        <Field label="Resolution note" hint="The person who reported this will see your note.">
+          <textarea className="input" rows="4" placeholder="Describe how the issue was resolved" value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <div className="mt-6 flex justify-end gap-3">
+          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
+          <button type="submit" className="btn btn-success">Mark as resolved</button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+const ComplaintCard = ({ complaint, user, onStatus, onResolve }) => {
+  const Icon = COMPLAINT_ICONS[complaint.category] || COMPLAINT_ICONS.Other;
+  const { status } = complaint;
+  const actionable = isStaff(user) && (status === 'Pending' || status === 'In Progress');
+  const photos = (complaint.photos || []).filter((src) => /^(data:image\/|https?:\/\/)/.test(src));
+  return (
+    <article className="card p-5 transition-shadow hover:shadow-lift sm:p-6">
+      <div className="flex gap-4">
+        <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neel-50 text-xl text-neel-600 sm:flex">
+          <Icon aria-hidden="true" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <h2 className="text-xl font-semibold leading-snug">{complaint.title}</h2>
+            <StatusBadge status={status} />
+          </div>
+          <p className="mt-1.5 max-w-[70ch] whitespace-pre-line text-ink-600">{complaint.description}</p>
+
+          {photos.length > 0 && (
+            <div className="mt-4 flex gap-3">
+              {photos.map((src, index) => <img key={index} src={src} alt={`Attached to "${complaint.title}"`} loading="lazy" className="h-28 rounded-lg border border-ink-200 object-cover" />)}
+            </div>
+          )}
+
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium text-ink-500">
+            <span className="text-ink-700">{complaint.category}</span>
+            <PriorityLabel priority={complaint.priority} />
+            {complaint.address && <span className="flex items-center gap-1.5"><LuMapPin aria-hidden="true" />{complaint.address}</span>}
+            <span className="flex items-center gap-1.5"><LuCalendarDays aria-hidden="true" />{formatDate(complaint.createdAt)}</span>
+            {isStaff(user) && complaint.userId?.name && <span className="flex items-center gap-1.5"><LuUser aria-hidden="true" />{complaint.userId.name}</span>}
+          </div>
+
+          {status === 'Resolved' && complaint.resolutionNote && (
+            <div className="mt-4 rounded-lg bg-dhaan-50 px-4 py-3">
+              <p className="text-sm font-bold text-dhaan-700">How it was resolved</p>
+              <p className="mt-0.5 text-ink-700">{complaint.resolutionNote}</p>
+            </div>
+          )}
+
+          {actionable && (
+            <div className="mt-5 flex flex-wrap gap-2 border-t border-ink-100 pt-4">
+              {status === 'Pending' && (
+                <button type="button" onClick={() => onStatus(complaint._id, 'In Progress')} className="btn btn-sm btn-primary">Start work</button>
+              )}
+              {status === 'In Progress' && (
+                <>
+                  <button type="button" onClick={() => onResolve(complaint)} className="btn btn-sm btn-success">Mark as resolved</button>
+                  <button type="button" onClick={() => onStatus(complaint._id, 'Pending')} className="btn btn-sm btn-quiet">Move to pending</button>
+                </>
+              )}
+              {status === 'Pending' && user?.role === 'admin' && (
+                <button type="button" onClick={() => onStatus(complaint._id, 'Rejected')} className="btn btn-sm btn-quiet-danger">Reject</button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+};
 
 const Complaints = () => {
   const { user } = useContext(AuthContext);
   const [complaints, setComplaints] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [editingComplaint, setEditingComplaint] = useState(null);
-  const [formData, setFormData] = useState({
-    title: '', description: '', category: 'Water', priority: 'Medium', address: '', photo: ''
-  });
-  const [photoPreview, setPhotoPreview] = useState(null);
+  const [resolving, setResolving] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterCategory, setFilterCategory] = useState('All');
+  const resident = user?.role === 'villager';
 
-  useEffect(() => {
-    loadComplaints();
-  }, []);
+  useEffect(() => { loadComplaints(); }, []);
 
   const loadComplaints = async () => {
     try {
@@ -27,32 +175,8 @@ const Complaints = () => {
       setComplaints(data);
     } catch (error) {
       toast.error('Failed to load complaints');
-    }
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    try {
-      await createComplaint(formData);
-      toast.success('Complaint submitted successfully');
-      setShowForm(false);
-      setFormData({ title: '', description: '', category: 'Water', priority: 'Medium', address: '', photo: '' });
-      setPhotoPreview(null);
-      loadComplaints();
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to submit complaint');
-    }
-  };
-
-  const handlePhotoChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPhotoPreview(reader.result);
-        setFormData({ ...formData, photo: reader.result });
-      };
-      reader.readAsDataURL(file);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -70,316 +194,70 @@ const Complaints = () => {
     try {
       await updateComplaint(complaintId, { status: 'Resolved', resolutionNote });
       toast.success('Complaint resolved successfully');
-      setEditingComplaint(null);
+      setResolving(null);
       loadComplaints();
     } catch (error) {
       toast.error('Failed to resolve complaint');
     }
   };
 
-  const getStatusColor = (status) => {
-    const colors = {
-      Pending: 'bg-yellow-100 text-yellow-800',
-      Assigned: 'bg-blue-100 text-blue-800',
-      'In Progress': 'bg-purple-100 text-purple-800',
-      Resolved: 'bg-green-100 text-green-800',
-      Rejected: 'bg-red-100 text-red-800'
-    };
-    return colors[status] || 'bg-gray-100 text-gray-800';
-  };
-
-  const filteredComplaints = complaints.filter(complaint => {
-    const matchesSearch = complaint.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         complaint.description.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = filterStatus === 'All' || complaint.status === filterStatus;
-    const matchesCategory = filterCategory === 'All' || complaint.category === filterCategory;
-    return matchesSearch && matchesStatus && matchesCategory;
-  });
-
-  const stats = {
-    total: complaints.length,
-    pending: complaints.filter(c => c.status === 'Pending').length,
-    inProgress: complaints.filter(c => c.status === 'In Progress').length,
-    resolved: complaints.filter(c => c.status === 'Resolved').length
-  };
+  const term = searchTerm.toLowerCase();
+  const filtered = complaints.filter((complaint) =>
+    (complaint.title.toLowerCase().includes(term) || complaint.description.toLowerCase().includes(term))
+    && (filterStatus === 'All' || complaint.status === filterStatus)
+    && (filterCategory === 'All' || complaint.category === filterCategory));
+  const isFiltered = searchTerm || filterStatus !== 'All' || filterCategory !== 'All';
+  const count = (status) => complaints.filter((complaint) => complaint.status === status).length;
+  const reportButton = <button type="button" onClick={() => setShowForm(true)} className="btn btn-primary"><LuPlus className="text-lg" />New complaint</button>;
 
   return (
-    <div className="min-h-screen bg-slate-50 p-8">
-      {/* Page Header */}
-      <div className="mb-8">
-        <div className="flex justify-between items-start mb-2">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">Complaints Management</h1>
-            <p className="text-gray-600">Track and manage village complaints efficiently</p>
-          </div>
-          {user?.role === 'villager' && (
-            <button
-              onClick={() => setShowForm(!showForm)}
-              className="bg-blue-600 text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 transition-all flex items-center gap-2 shadow-sm"
-            >
-              <FaPlus className="text-sm" />
-              {showForm ? 'Cancel' : 'New Complaint'}
-            </button>
-          )}
-        </div>
-        <div className="h-px bg-gray-200 mt-6"></div>
-      </div>
+    <Page>
+      <PageHeader
+        title={resident ? 'Your complaints' : 'Complaints'}
+        description={resident ? 'Report a problem and follow it until it is fixed.' : `Problems reported by residents${isAdmin(user) ? '' : ' that need work'}.`}
+        action={resident && reportButton}
+      />
 
-      {/* Summary Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-600 mb-1">Total Complaints</div>
-          <div className="text-3xl font-bold text-gray-900">{stats.total}</div>
-        </div>
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-600 mb-1">Pending</div>
-          <div className="text-3xl font-bold text-yellow-600">{stats.pending}</div>
-        </div>
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-600 mb-1">In Progress</div>
-          <div className="text-3xl font-bold text-purple-600">{stats.inProgress}</div>
-        </div>
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-          <div className="text-sm text-gray-600 mb-1">Resolved</div>
-          <div className="text-3xl font-bold text-green-600">{stats.resolved}</div>
-        </div>
-      </div>
+      <StatRow
+        loading={loading}
+        items={[
+          { label: 'Total', value: complaints.length },
+          { label: 'Pending', value: count('Pending'), dot: 'bg-sarson-400' },
+          { label: 'In progress', value: count('In Progress'), dot: 'bg-neel-500' },
+          { label: 'Resolved', value: count('Resolved'), dot: 'bg-dhaan-500' },
+        ]}
+      />
 
-      {/* Search & Filter */}
-      <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 mb-6 flex flex-col md:flex-row gap-4">
-        <div className="flex-1 relative">
-          <FaSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-          <input
-            type="text"
-            placeholder="Search complaints..."
-            className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-        <div className="relative">
-          <FaFilter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-          <select
-            className="pl-10 pr-8 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent appearance-none bg-white cursor-pointer"
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-          >
-            <option value="All">All Status</option>
-            <option value="Pending">Pending</option>
-            <option value="In Progress">In Progress</option>
-            <option value="Resolved">Resolved</option>
-            <option value="Rejected">Rejected</option>
-          </select>
-        </div>
-        <div className="relative">
-          <select
-            className="pl-4 pr-8 py-2.5 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent appearance-none bg-white cursor-pointer"
-            value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value)}
-          >
-            <option value="All">All Categories</option>
-            <option value="Water">Water</option>
-            <option value="Road">Road</option>
-            <option value="Electricity">Electricity</option>
-            <option value="Sanitation">Sanitation</option>
-            <option value="Other">Other</option>
-          </select>
-        </div>
-      </div>
+      <Toolbar search={searchTerm} onSearch={setSearchTerm} placeholder="Search complaints">
+        <Select
+          aria-label="Filter by status"
+          value={filterStatus}
+          onChange={(e) => setFilterStatus(e.target.value)}
+          options={[{ value: 'All', label: 'Any status' }, 'Pending', 'Assigned', 'In Progress', 'Resolved', 'Rejected']}
+        />
+        <Select
+          aria-label="Filter by category"
+          value={filterCategory}
+          onChange={(e) => setFilterCategory(e.target.value)}
+          options={[{ value: 'All', label: 'Any category' }, ...COMPLAINT_CATEGORIES]}
+        />
+      </Toolbar>
 
-      {showForm && (
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 mb-6">
-          <h2 className="text-xl font-bold mb-4">Submit New Complaint</h2>
-          <form onSubmit={handleSubmit}>
-            <input
-              type="text"
-              placeholder="Title"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.title}
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-              required
-            />
-            <textarea
-              placeholder="Description"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              rows="4"
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              required
-            />
-            <select
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.category}
-              onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-            >
-              <option value="Water">Water</option>
-              <option value="Road">Road</option>
-              <option value="Electricity">Electricity</option>
-              <option value="Sanitation">Sanitation</option>
-              <option value="Other">Other</option>
-            </select>
-            <select
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.priority}
-              onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
-            >
-              <option value="Low">Low</option>
-              <option value="Medium">Medium</option>
-              <option value="High">High</option>
-            </select>
-            <input
-              type="text"
-              placeholder="Location/Address"
-              className="w-full px-4 py-2 mb-4 border rounded-lg"
-              value={formData.address}
-              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-            />
-            <div className="mb-4">
-              <label className="block text-gray-700 mb-2">Upload Photo (Optional)</label>
-              <input
-                type="file"
-                accept="image/*"
-                className="w-full px-4 py-2 border rounded-lg"
-                onChange={handlePhotoChange}
-              />
-              {photoPreview && (
-                <img src={photoPreview} alt="Preview" className="mt-2 h-32 rounded" />
-              )}
-            </div>
-            <button type="submit" className="bg-blue-600 text-white px-6 py-2.5 rounded-lg hover:bg-blue-700 transition-all">
-              Submit Complaint
-            </button>
-          </form>
+      {loading ? <SkeletonList /> : filtered.length ? (
+        <div className="space-y-4">
+          {filtered.map((complaint) => (
+            <ComplaintCard key={complaint._id} complaint={complaint} user={user} onStatus={handleStatusUpdate} onResolve={setResolving} />
+          ))}
         </div>
+      ) : (
+        <EmptyState icon={LuMegaphone} title={isFiltered ? 'No matching complaints' : 'No complaints yet'} action={!isFiltered && resident && reportButton}>
+          {isFiltered ? 'Try a different search or clear the filters.' : resident ? 'When something in the village needs fixing, report it here.' : 'Complaints from residents will appear here.'}
+        </EmptyState>
       )}
 
-      {/* Complaints Grid */}
-      <div className="grid grid-cols-1 gap-6">
-        {filteredComplaints.map((complaint) => (
-          <div key={complaint._id} className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition-all duration-200">
-            <div className="p-6">
-              <div className="flex justify-between items-start mb-3">
-                <div className="flex-1">
-                  <h3 className="text-xl font-bold text-gray-900 mb-2">{complaint.title}</h3>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(complaint.status)}`}>
-                      {complaint.status}
-                    </span>
-                    <span className="px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                      {complaint.category}
-                    </span>
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${complaint.priority === 'High' ? 'bg-red-100 text-red-800' : complaint.priority === 'Medium' ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800'}`}>
-                      {complaint.priority} Priority
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <p className="text-gray-600 mb-4">{complaint.description}</p>
-              <div className="flex gap-4 text-sm text-gray-500 flex-wrap">
-                {complaint.address && (
-                  <div className="flex items-center gap-1">
-                    <FaMapMarkerAlt className="text-blue-500" />
-                    <span>{complaint.address}</span>
-                  </div>
-                )}
-                <div className="flex items-center gap-1">
-                  <FaClock className="text-blue-500" />
-                  <span>{new Date(complaint.createdAt).toLocaleDateString()}</span>
-                </div>
-              </div>
-
-              {(user?.role === 'admin' || user?.role === 'worker' || user?.role === 'superadmin') && (
-                <div className="mt-4 pt-4 border-t">
-                  <div className="flex gap-2 flex-wrap">
-                    {complaint.status === 'Pending' && (
-                      <button
-                        onClick={() => handleStatusUpdate(complaint._id, 'In Progress')}
-                        className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition text-sm"
-                      >
-                        Start Work
-                      </button>
-                    )}
-                    {complaint.status === 'In Progress' && (
-                      <>
-                        <button
-                          onClick={() => setEditingComplaint(complaint._id)}
-                          className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition text-sm"
-                        >
-                          Mark as Resolved
-                        </button>
-                        <button
-                          onClick={() => handleStatusUpdate(complaint._id, 'Pending')}
-                          className="px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition text-sm"
-                        >
-                          Move to Pending
-                        </button>
-                      </>
-                    )}
-                    {complaint.status === 'Pending' && user?.role === 'admin' && (
-                      <button
-                        onClick={() => handleStatusUpdate(complaint._id, 'Rejected')}
-                        className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition text-sm"
-                      >
-                        Reject
-                      </button>
-                    )}
-                  </div>
-
-                  {editingComplaint === complaint._id && (
-                    <div className="mt-4 p-4 bg-gray-50 rounded-lg">
-                      <label className="block text-gray-700 mb-2 font-medium">Resolution Note</label>
-                      <textarea
-                        className="w-full px-4 py-2 border rounded-lg mb-2"
-                        rows="3"
-                        placeholder="Describe how the issue was resolved..."
-                        id={`resolution-${complaint._id}`}
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => {
-                            const note = document.getElementById(`resolution-${complaint._id}`).value;
-                            if (note.trim()) {
-                              handleResolutionUpdate(complaint._id, note);
-                            } else {
-                              toast.error('Please enter resolution note');
-                            }
-                          }}
-                          className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm"
-                        >
-                          Submit
-                        </button>
-                        <button
-                          onClick={() => setEditingComplaint(null)}
-                          className="px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600 text-sm"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {complaint.status === 'Resolved' && complaint.resolutionNote && (
-                <div className="mt-4 p-4 bg-green-50 border-l-4 border-green-500 rounded">
-                  <p className="text-sm font-semibold text-green-800">Resolution:</p>
-                  <p className="text-sm text-green-700">{complaint.resolutionNote}</p>
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Empty State */}
-      {filteredComplaints.length === 0 && (
-        <div className="bg-white p-16 rounded-xl shadow-sm border border-gray-100 text-center">
-          <div className="text-6xl mb-4">📋</div>
-          <h3 className="text-xl font-semibold text-gray-900 mb-2">No complaints found</h3>
-          <p className="text-gray-500">{searchTerm || filterStatus !== 'All' || filterCategory !== 'All' ? 'Try adjusting your filters' : 'No complaints submitted yet'}</p>
-        </div>
-      )}
-    </div>
+      {showForm && <ComplaintForm onClose={() => setShowForm(false)} onCreated={() => { setShowForm(false); loadComplaints(); }} />}
+      {resolving && <ResolveForm complaint={resolving} onClose={() => setResolving(null)} onResolve={handleResolutionUpdate} />}
+    </Page>
   );
 };
 

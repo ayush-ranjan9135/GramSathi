@@ -1,145 +1,99 @@
-import React, { useContext, useState, useCallback } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, AuthContext } from './context/AuthContext';
+import React, { lazy, Suspense, useContext, useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 
+import { AuthProvider, AuthContext } from './context/AuthContext';
+import { UnreadProvider } from './context/UnreadContext';
+import { BrandMark } from './components/Brand';
 import Sidebar from './components/Sidebar';
+import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
-import Dashboard from './pages/Dashboard';
-import Complaints from './pages/Complaints';
-import Projects from './pages/Projects';
-import Funds from './pages/Funds';
-import Events from './pages/Events';
-import Schemes from './pages/Schemes';
-import Notifications from './pages/Notifications';
-import Profile from './pages/Profile';
-import Landing from './pages/Landing';
 
-const PrivateRoute = ({ children }) => {
-  const { user, loading } = useContext(AuthContext);
-  if (loading) return <div className="flex items-center justify-center h-screen">Loading...</div>;
-  return user ? <>{children}</> : <Navigate to="/login" />;
+// The signed-in app loads separately so first-time visitors download less.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Complaints = lazy(() => import('./pages/Complaints'));
+const Projects = lazy(() => import('./pages/Projects'));
+const Funds = lazy(() => import('./pages/Funds'));
+const Events = lazy(() => import('./pages/Events'));
+const Schemes = lazy(() => import('./pages/Schemes'));
+const Notifications = lazy(() => import('./pages/Notifications'));
+const Profile = lazy(() => import('./pages/Profile'));
+
+const Loading = ({ className = 'h-screen' }) => (
+  <div className={`flex items-center justify-center ${className}`} role="status" aria-label="Loading">
+    <BrandMark size={48} className="animate-pulse" />
+  </div>
+);
+
+const ScrollToTop = () => {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [pathname]);
+  return null;
 };
 
-const Layout = ({ children }) => {
+const GuestOnly = () => {
+  const { user, loading } = useContext(AuthContext);
+  if (loading) return <Loading />;
+  return user ? <Navigate to="/dashboard" replace /> : <Outlet />;
+};
+
+const AppLayout = () => {
+  const { user, loading } = useContext(AuthContext);
+  const { pathname } = useLocation();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
-  const handleSetIsCollapsed = useCallback((value) => {
-    setIsCollapsed(value);
-  }, []);
-
-  const handleSetIsMobileOpen = useCallback((value) => {
-    setIsMobileOpen(value);
-  }, []);
+  if (loading) return <Loading />;
+  if (!user) return <Navigate to="/login" replace />;
 
   return (
-    <div className="flex">
-      <Sidebar 
-        isCollapsed={isCollapsed} 
-        setIsCollapsed={handleSetIsCollapsed}
+    <UnreadProvider>
+      <Sidebar
+        isCollapsed={isCollapsed}
+        setIsCollapsed={setIsCollapsed}
         isMobileOpen={isMobileOpen}
-        setIsMobileOpen={handleSetIsMobileOpen}
+        setIsMobileOpen={setIsMobileOpen}
       />
-      <div className={`flex-1 transition-all duration-300 ${
-        isCollapsed ? 'lg:ml-20' : 'lg:ml-64'
-      } ml-0`}>
-        {children}
+      <div className={`transition-[padding] duration-300 ${isCollapsed ? 'lg:pl-[76px]' : 'lg:pl-[264px]'}`}>
+        <Suspense fallback={<Loading className="h-[70vh]" />}>
+          <div key={pathname} className="animate-fade-in">
+            <Outlet />
+          </div>
+        </Suspense>
       </div>
-    </div>
+    </UnreadProvider>
   );
 };
 
-const AppRoutes = () => {
-  const { user } = useContext(AuthContext);
-
-  return (
-    <BrowserRouter>
+const App = () => (
+  <AuthProvider>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <ScrollToTop />
       <Routes>
-        <Route path="/login" element={user ? <Navigate to="/dashboard" /> : <Login />} />
-        <Route path="/register" element={user ? <Navigate to="/dashboard" /> : <Register />} />
-        <Route path="/forgot-password" element={user ? <Navigate to="/dashboard" /> : <ForgotPassword />} />
-        
-        <Route path="/" element={user ? <Navigate to="/dashboard" /> : <Landing />} />
-        <Route
-          path="/dashboard"
-          element={
-            <PrivateRoute>
-              <Layout><Dashboard /></Layout>
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/complaints"
-          element={
-            <PrivateRoute>
-              <Layout><Complaints /></Layout>
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/projects"
-          element={
-            <PrivateRoute>
-              <Layout><Projects /></Layout>
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/funds"
-          element={
-            <PrivateRoute>
-              <Layout><Funds /></Layout>
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/events"
-          element={
-            <PrivateRoute>
-              <Layout><Events /></Layout>
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/schemes"
-          element={
-            <PrivateRoute>
-              <Layout><Schemes /></Layout>
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/notifications"
-          element={
-            <PrivateRoute>
-              <Layout><Notifications /></Layout>
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/profile"
-          element={
-            <PrivateRoute>
-              <Layout><Profile /></Layout>
-            </PrivateRoute>
-          }
-        />
+        <Route element={<GuestOnly />}>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+        </Route>
+        <Route element={<AppLayout />}>
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/complaints" element={<Complaints />} />
+          <Route path="/projects" element={<Projects />} />
+          <Route path="/funds" element={<Funds />} />
+          <Route path="/events" element={<Events />} />
+          <Route path="/schemes" element={<Schemes />} />
+          <Route path="/notifications" element={<Notifications />} />
+          <Route path="/profile" element={<Profile />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
-  );
-};
-
-function App() {
-  return (
-    <AuthProvider>
-      <AppRoutes />
-      <ToastContainer position="top-right" autoClose={3000} />
-    </AuthProvider>
-  );
-}
+    <ToastContainer position="top-right" autoClose={3000} hideProgressBar />
+  </AuthProvider>
+);
 
 export default App;
