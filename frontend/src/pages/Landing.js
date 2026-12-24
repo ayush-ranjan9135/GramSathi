@@ -8,6 +8,7 @@ import HowItWorks from '../components/landing/HowItWorks';
 import Why from '../components/landing/Why';
 import About from '../components/landing/About';
 import { FinalCta, Footer } from '../components/landing/Closing';
+import '../components/landing/landing.css';
 
 const Landing = () => (
   <div className="overflow-x-clip bg-white">
