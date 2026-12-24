@@ -200,7 +200,7 @@ const Dashboard = () => {
         ]}
       />
 
-      <Stagger still={!intro} gap={0.06} className="grid gap-6 lg:grid-cols-3">
+      <Stagger play still={!intro} gap={0.06} className="grid gap-6 lg:grid-cols-3">
         <StaggerItem className="lg:col-span-2">
           <Card
             className="h-full"

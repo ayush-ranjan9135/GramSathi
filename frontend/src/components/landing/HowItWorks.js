@@ -13,17 +13,19 @@ const STEPS = [
 const Steps = () => {
   const list = useRef(null);
   const reduced = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: list, offset: ['start 82%', 'end 48%'] });
-  const progress = useSpring(scrollYProgress, { stiffness: 140, damping: 30 });
+  const { scrollYProgress } = useScroll({ target: list, offset: ['start 82%', 'end 64%'] });
+  // The furthest point reached, so the line never retreats behind numbers that are already lit
+  const furthest = useRef(0);
+  const reach = useTransform(scrollYProgress, (value) => { furthest.current = Math.max(furthest.current, value); return furthest.current; });
+  const progress = useSpring(reach, { stiffness: 140, damping: 30 });
   const [reached, setReached] = useState(-1);
   useMotionValueEvent(progress, 'change', (value) => {
     const step = value < 0.03 ? -1 : Math.floor(Math.min(1, value + 0.01) * (STEPS.length - 1));
     setReached((current) => Math.max(current, step));
   });
   const covered = useTransform(progress, (value) => `${(1 - Math.min(1, Math.max(0, value))) * 100}%`);
-  const across = useTransform(covered, (value) => `inset(0 ${value} 0 0)`);
-  const down = useTransform(covered, (value) => `inset(0 0 ${value} 0)`);
-  const full = { clipPath: 'inset(0)' };
+  // The window slides one way and the line slides back, so the colours stay put and only transforms change
+  const back = useTransform(covered, (value) => `-${value}`);
 
   return (
     <div className="relative mt-14">
@@ -32,8 +34,12 @@ const Steps = () => {
         <div className="absolute inset-y-6 left-1/2 -translate-x-1/2 border-l-[3px] border-dashed border-ink-300 lg:inset-x-6 lg:inset-y-auto lg:left-6 lg:top-1/2 lg:-translate-y-1/2 lg:translate-x-0 lg:border-l-0 lg:border-t-[3px]" />
       </div>
       {/* Pending yellow, in-progress blue, resolved green. Ends at the last number. */}
-      <motion.div style={reduced ? full : { clipPath: down }} className="absolute bottom-24 left-[21px] top-6 w-1.5 rounded-full bg-gradient-to-b from-sarson-400 via-neel-500 to-dhaan-500 lg:hidden" aria-hidden="true" />
-      <motion.div style={reduced ? full : { clipPath: across }} className="absolute left-6 right-[calc(25%-48px)] top-[21px] hidden h-1.5 rounded-full bg-gradient-to-r from-sarson-400 via-neel-500 to-dhaan-500 lg:block" aria-hidden="true" />
+      <motion.div style={reduced ? undefined : { y: back }} className="absolute bottom-24 left-[21px] top-6 w-1.5 overflow-hidden rounded-full lg:hidden" aria-hidden="true">
+        <motion.div style={reduced ? undefined : { y: covered }} className="h-full bg-gradient-to-b from-sarson-400 via-neel-500 to-dhaan-500" />
+      </motion.div>
+      <motion.div style={reduced ? undefined : { x: back }} className="absolute left-6 right-[calc(25%-48px)] top-[21px] hidden h-1.5 overflow-hidden rounded-full lg:block" aria-hidden="true">
+        <motion.div style={reduced ? undefined : { x: covered }} className="h-full bg-gradient-to-r from-sarson-400 via-neel-500 to-dhaan-500" />
+      </motion.div>
       <ol ref={list} className="relative grid gap-10 lg:grid-cols-4 lg:gap-8">
         {STEPS.map(({ title, text }, index) => {
           const lit = reduced || reached >= index;

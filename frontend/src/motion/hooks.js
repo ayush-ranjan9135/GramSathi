@@ -7,7 +7,8 @@ import { TICK_HOLD } from './tokens';
  * True from the first time an element is on screen. Anything already scrolled past counts as seen,
  * so jumping down the page never leaves hidden content behind.
  */
-export const useSeen = (ref, amount = 0.15) => {
+// Any visible part counts by default: a share of a very tall block might never fit on a phone
+export const useSeen = (ref, amount = 'some') => {
   const reduced = useReducedMotion();
   const inView = useInView(ref, { once: true, amount, margin: '100000px 0px -8% 0px' });
   return inView || reduced || !('IntersectionObserver' in window);

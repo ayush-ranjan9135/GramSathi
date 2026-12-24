@@ -121,14 +121,14 @@
   to { stroke-dashoffset: 0; opacity: 1; }
 }
 
-/* Toasts, matched to the app surfaces */
-:root {
+/* Toasts, matched to the app surfaces. The library's own stylesheet loads later, so these need to be more specific. */
+html:root {
   --toastify-font-family: Manrope, system-ui, sans-serif;
   --toastify-color-success: #2F8C52;
   --toastify-color-error: #D2432F;
   --toastify-color-info: #4563C0;
 }
-.Toastify__toast {
+.Toastify .Toastify__toast {
   border: 1px solid #DDE1EA;
   border-radius: 12px;
   box-shadow: 0 4px 10px rgba(22, 35, 79, .08), 0 28px 56px -16px rgba(22, 35, 79, .30);
@@ -136,7 +136,7 @@
   font-size: 14px;
   font-weight: 600;
 }
-.Toastify__progress-bar { height: 3px; }
+.Toastify .Toastify__progress-bar { height: 3px; }
 .toast-in { animation: toast-in .3s cubic-bezier(.22, 1, .36, 1) both; }
 .toast-out { animation: toast-out .2s cubic-bezier(.4, 0, 1, 1) both; }
 @keyframes toast-in { from { opacity: 0; transform: translate3d(28px, 0, 0); } }
