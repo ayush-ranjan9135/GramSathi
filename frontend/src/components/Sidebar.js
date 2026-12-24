@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   LuBell, LuCalendarDays, LuHardHat, LuIndianRupee, LuLayoutDashboard, LuLogOut, LuMegaphone, LuMenu,
   LuPanelLeftClose, LuPanelLeftOpen, LuScrollText, LuUser, LuX,
@@ -8,6 +9,7 @@ import { AuthContext } from '../context/AuthContext';
 import { UnreadContext } from '../context/UnreadContext';
 import { ROLE_LABELS } from '../utils/format';
 import Brand from './Brand';
+import { GLIDE, PopBadge, enter, leave } from '../motion';
 import { ConfirmDialog } from './ui';
 
 const ADMIN = ['admin', 'superadmin'];
@@ -53,6 +55,9 @@ const Sidebar = ({ isCollapsed, setIsCollapsed, isMobileOpen, setIsMobileOpen })
   const navigate = useNavigate();
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const mini = isCollapsed && !isMobileOpen;
+  // Closing: words fade first, then the width follows. Opening: the width leads and the words come in after.
+  const words = `whitespace-nowrap transition-opacity duration-press ${mini ? 'lg:opacity-0' : 'delay-150'}`;
+  const pace = `duration-300 ease-enter ${mini ? 'delay-75' : ''}`;
 
   useEffect(() => { setIsMobileOpen(false); }, [pathname, setIsMobileOpen]);
 
@@ -81,60 +86,78 @@ const Sidebar = ({ isCollapsed, setIsCollapsed, isMobileOpen, setIsMobileOpen })
         </div>
         <Link to="/notifications" className="icon-btn relative" aria-label={`Notifications, ${unread} unread`}>
           <LuBell className="text-xl" />
-          {unread > 0 && <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full border-2 border-white bg-laal-500" />}
+          {unread > 0 && <PopBadge value={unread} className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full border-2 border-white bg-laal-500" />}
         </Link>
       </div>
 
-      {isMobileOpen && (
-        <div className="fixed inset-0 z-40 animate-fade-in bg-neel-950/50 lg:hidden" onClick={() => setIsMobileOpen(false)} />
-      )}
+      <AnimatePresence>
+        {isMobileOpen && (
+          <motion.div
+            className="fixed inset-0 z-40 bg-neel-950/50 lg:hidden"
+            onClick={() => setIsMobileOpen(false)}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: enter() }}
+            exit={{ opacity: 0, transition: leave() }}
+          />
+        )}
+      </AnimatePresence>
 
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col border-r border-ink-200 bg-white transition-[transform,width,visibility] duration-300 lg:visible lg:translate-x-0
-          ${mini ? 'lg:w-[76px]' : ''} ${isMobileOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`}
+      <motion.aside
+        layoutRoot
+        className={`fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col overflow-hidden border-r border-ink-200 bg-white transition-[transform,width,visibility] lg:visible lg:translate-x-0
+          ${pace} ${mini ? 'lg:w-[68px]' : ''} ${isMobileOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'}`}
       >
-        <div className={`flex h-[72px] items-center ${mini ? 'justify-center' : 'justify-between pl-5 pr-3'}`}>
-          <Link to="/dashboard" aria-label="GramSathi dashboard"><Brand compact={mini} /></Link>
-          {!mini && (
-            <>
-              <button type="button" className="icon-btn hidden lg:inline-flex" onClick={() => setIsCollapsed(true)} aria-label="Collapse sidebar">
-                <LuPanelLeftClose className="text-xl" />
-              </button>
-              <button type="button" className="icon-btn lg:hidden" onClick={() => setIsMobileOpen(false)} aria-label="Close menu">
-                <LuX className="text-xl" />
-              </button>
-            </>
-          )}
+        <div className="relative flex h-[72px] shrink-0 items-center pl-4">
+          <Link to="/dashboard" aria-label="GramSathi dashboard" className="rounded-lg"><Brand wordClass={words} /></Link>
+          <button
+            type="button"
+            className={`icon-btn absolute right-3 hidden bg-white lg:inline-flex ${mini ? 'invisible opacity-0' : ''}`}
+            onClick={() => setIsCollapsed(true)}
+            aria-label="Collapse sidebar"
+          >
+            <LuPanelLeftClose className="text-xl" />
+          </button>
+          <button type="button" className="icon-btn absolute right-3 lg:hidden" onClick={() => setIsMobileOpen(false)} aria-label="Close menu">
+            <LuX className="text-xl" />
+          </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-2" aria-label="Main">
-          {mini && (
-            <button type="button" className="icon-btn mx-auto mb-2 flex" onClick={() => setIsCollapsed(false)} aria-label="Expand sidebar">
+        <motion.nav layoutScroll className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-2" aria-label="Main">
+          <div className={`hidden overflow-hidden transition-[height,opacity,visibility] lg:block ${pace} ${mini ? 'h-12 opacity-100' : 'invisible h-0 opacity-0'}`}>
+            <button type="button" className="icon-btn ml-0.5" onClick={() => setIsCollapsed(false)} aria-label="Expand sidebar">
               <LuPanelLeftOpen className="text-xl" />
             </button>
-          )}
+          </div>
           {SECTIONS.map(({ title, items }) => {
             const visible = items.filter(({ roles }) => !roles || roles.includes(user?.role));
             if (!visible.length) return null;
             return (
               <div key={title || 'top'} className={title ? 'mt-6' : ''}>
-                {title && !mini && <p className="mb-1.5 px-3 text-[13px] font-medium text-ink-500">{title}</p>}
+                {title && <p className={`mb-1.5 px-3 text-[13px] font-medium text-ink-500 ${words}`}>{title}</p>}
                 <ul className="space-y-0.5">
                   {visible.map(({ path, icon: Icon, label, unread: showsUnread }) => (
                     <li key={path}>
                       <NavLink
                         to={path}
                         title={mini ? label : undefined}
-                        aria-label={mini ? label : undefined}
-                        className={({ isActive }) => `relative flex h-11 items-center gap-3 rounded-lg text-[15px] font-semibold transition-colors ${
-                          mini ? 'justify-center' : 'px-3'
-                        } ${isActive ? 'bg-neel-600 text-white' : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900'}`}
+                        className={({ isActive }) => `group relative flex h-11 items-center gap-3 rounded-lg px-3 text-[15px] font-semibold transition-colors duration-hover ${
+                          isActive ? 'text-white' : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900 active:bg-ink-200'
+                        }`}
                       >
-                        <Icon className="shrink-0 text-xl" aria-hidden="true" />
-                        {!mini && <span className="flex-1">{label}</span>}
-                        {showsUnread && unread > 0 && (mini
-                          ? <span className="absolute right-2.5 top-2 h-2.5 w-2.5 rounded-full border-2 border-white bg-laal-500" />
-                          : <span className="min-w-[24px] rounded-full bg-laal-500 px-1.5 py-1 text-center text-xs leading-none text-white" aria-label={`${unread} unread`}>{unread}</span>
+                        {({ isActive }) => (
+                          <>
+                            {isActive && <motion.span layoutId="sidebar-highlight" className="absolute inset-0 rounded-lg bg-neel-600" transition={GLIDE} />}
+                            <Icon className="relative z-10 shrink-0 text-xl" aria-hidden="true" />
+                            <span className={`relative z-10 flex-1 ${words}`}>{label}</span>
+                            {showsUnread && unread > 0 && (
+                              <>
+                                <span className={`relative z-10 ${words}`}>
+                                  <PopBadge value={unread} className="block min-w-[24px] rounded-full bg-laal-500 px-1.5 py-1 text-center text-xs leading-none text-white" aria-label={`${unread} unread`}>{unread}</PopBadge>
+                                </span>
+                                <span className={`absolute left-6 top-2 z-10 hidden h-2.5 w-2.5 rounded-full border-2 border-white bg-laal-500 transition-opacity duration-hover lg:block ${mini ? 'delay-150' : 'opacity-0'}`} aria-hidden="true" />
+                              </>
+                            )}
+                          </>
                         )}
                       </NavLink>
                     </li>
@@ -143,27 +166,29 @@ const Sidebar = ({ isCollapsed, setIsCollapsed, isMobileOpen, setIsMobileOpen })
               </div>
             );
           })}
-        </nav>
+        </motion.nav>
 
-        <div className={`flex items-center gap-3 border-t border-ink-200 p-3 ${mini ? 'flex-col' : ''}`}>
-          <Avatar user={user} />
-          {!mini && (
-            <div className="min-w-0 flex-1 leading-tight">
+        <div className={`relative shrink-0 border-t border-ink-200 transition-[height] ${pace} ${mini ? 'lg:h-[112px]' : ''} h-[65px]`}>
+          <div className="absolute left-3.5 right-16 top-3 flex items-center gap-3">
+            <Avatar user={user} />
+            <div className={`min-w-0 flex-1 leading-tight ${words}`}>
               <p className="truncate text-sm font-bold">{user?.name}</p>
               <p className="mt-0.5 text-[13px] text-ink-500">{ROLE_LABELS[user?.role] || user?.role}</p>
             </div>
-          )}
-          <button type="button" onClick={() => setConfirmingLogout(true)} className="icon-btn hover:!bg-laal-50 hover:!text-laal-600" aria-label="Log out" title="Log out">
+          </div>
+          <button type="button" onClick={() => setConfirmingLogout(true)} className="icon-btn absolute bottom-3 right-3.5 hover:!bg-laal-50 hover:!text-laal-600" aria-label="Log out" title="Log out">
             <LuLogOut className="text-xl" />
           </button>
         </div>
-      </aside>
+      </motion.aside>
 
-      {confirmingLogout && (
-        <ConfirmDialog title="Log out?" confirmLabel="Log out" onConfirm={confirmLogout} onCancel={() => setConfirmingLogout(false)}>
-          You'll need your email or phone number and password to log back in.
-        </ConfirmDialog>
-      )}
+      <AnimatePresence>
+        {confirmingLogout && (
+          <ConfirmDialog title="Log out?" confirmLabel="Log out" onConfirm={confirmLogout} onCancel={() => setConfirmingLogout(false)}>
+            You'll need your email or phone number and password to log back in.
+          </ConfirmDialog>
+        )}
+      </AnimatePresence>
     </>
   );
 };

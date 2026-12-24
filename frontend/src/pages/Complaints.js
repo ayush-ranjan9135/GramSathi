@@ -1,9 +1,15 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'react-toastify';
-import { LuCalendarDays, LuImage, LuMapPin, LuMegaphone, LuPlus, LuUser } from 'react-icons/lu';
+import { LuCalendarDays, LuImage, LuMapPin, LuPlus, LuUser } from 'react-icons/lu';
 import { getComplaints, createComplaint, updateComplaint } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
-import { EmptyState, Field, Modal, Page, PageHeader, PriorityLabel, Select, SkeletonList, StatRow, StatusBadge, SubmitButton, Toolbar } from '../components/ui';
+import {
+  AnimatedModal, Button, EmptyState, ErrorState, Field, FilterMenu, Page, PageHeader, PriorityLabel, Select, Skeleton, SkeletonCards,
+  StatRow, StatusBadge, SubmitButton, Toolbar,
+} from '../components/ui';
+import { AnimatedItem, AnimatedList, Form, Glow, LoadSwap, SPRING, Slide, useFirstVisit, useSave } from '../motion';
+import { useComplaintActions } from '../components/useComplaintActions';
 import { COMPLAINT_CATEGORIES, COMPLAINT_ICONS } from '../components/categories';
 import { formatDate, isAdmin, isStaff } from '../utils/format';
 
@@ -11,7 +17,7 @@ const EMPTY_FORM = { title: '', description: '', category: 'Water', priority: 'M
 
 const ComplaintForm = ({ onClose, onCreated }) => {
   const [formData, setFormData] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
+  const { status, run } = useSave();
   const set = (field) => (e) => setFormData((current) => ({ ...current, [field]: e.target.value }));
 
   const handlePhotoChange = (e) => {
@@ -22,24 +28,20 @@ const ComplaintForm = ({ onClose, onCreated }) => {
     reader.readAsDataURL(file);
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const { photo, ...complaint } = formData;
-      // The API stores photos as a list
-      await createComplaint({ ...complaint, photos: photo ? [photo] : [] });
-      toast.success('Complaint submitted successfully');
-      onCreated();
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Failed to submit complaint');
-      setSaving(false);
-    }
-  };
+  const handleSubmit = () => run(() => {
+    const { photo, ...complaint } = formData;
+    // The API stores photos as a list
+    return createComplaint({ ...complaint, photos: photo ? [photo] : [] });
+  }, {
+    success: 'Complaint submitted successfully',
+    failure: (error) => error.response?.data?.message || 'Failed to submit complaint',
+    saved: onCreated,
+    after: onClose,
+  });
 
   return (
-    <Modal title="Report a problem" onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-5">
+    <AnimatedModal title="Report a problem" onClose={onClose}>
+      <Form onSubmit={handleSubmit} className="space-y-5">
         <Field label="What is the problem?">
           <input type="text" className="input" placeholder="Handpump near the school is broken" value={formData.title} onChange={set('title')} required />
         </Field>
@@ -55,61 +57,74 @@ const ComplaintForm = ({ onClose, onCreated }) => {
         </Field>
         <div>
           <span className="field-label">Photo (optional)</span>
-          <label className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-ink-300 p-3 transition focus-within:border-neel-500 focus-within:ring-4 focus-within:ring-neel-500/15 hover:border-neel-400 hover:bg-neel-50">
+          <label className="flex cursor-pointer items-center gap-4 rounded-lg border border-dashed border-ink-300 p-3 transition duration-hover ease-enter focus-within:border-neel-500 focus-within:ring-4 focus-within:ring-neel-500/15 hover:border-neel-400 hover:bg-neel-50 active:bg-neel-100">
             {formData.photo
-              ? <img src={formData.photo} alt="Selected" className="h-16 w-20 rounded-md object-cover" />
+              ? <motion.img key={formData.photo} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={SPRING} src={formData.photo} alt="Selected" className="h-16 w-20 rounded-md object-cover" />
               : <span className="flex h-16 w-20 items-center justify-center rounded-md bg-ink-100 text-2xl text-ink-500"><LuImage aria-hidden="true" /></span>}
             <span className="font-semibold text-neel-600">{formData.photo ? 'Choose a different photo' : 'Add a photo'}</span>
             <input type="file" accept="image/*" className="sr-only" onChange={handlePhotoChange} />
           </label>
         </div>
         <div className="flex justify-end gap-3 pt-1">
-          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
-          <SubmitButton busy={saving} busyLabel="Submitting">Submit complaint</SubmitButton>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <SubmitButton status={status} busyLabel="Submitting">Submit complaint</SubmitButton>
         </div>
-      </form>
-    </Modal>
+      </Form>
+    </AnimatedModal>
   );
 };
 
-const ResolveForm = ({ complaint, onClose, onResolve }) => {
+const ResolveForm = ({ complaint, onClose, onResolved }) => {
   const [note, setNote] = useState('');
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (note.trim()) onResolve(complaint._id, note);
-    else toast.error('Please enter resolution note');
+  const { status, run } = useSave();
+  const handleSubmit = () => {
+    if (!note.trim()) {
+      toast.error('Please enter resolution note');
+      return false;
+    }
+    const changes = { status: 'Resolved', resolutionNote: note };
+    return run(() => updateComplaint(complaint._id, changes), {
+      success: 'Complaint resolved successfully',
+      failure: 'Failed to resolve complaint. Nothing was changed, please try again.',
+      // The window closes first, so the card can be seen turning green
+      after: () => { onClose(); onResolved(complaint._id, changes); },
+    });
   };
   return (
-    <Modal title="Mark as resolved" onClose={onClose} size="max-w-lg">
-      <form onSubmit={handleSubmit}>
+    <AnimatedModal title="Mark as resolved" onClose={onClose} size="max-w-lg">
+      <Form onSubmit={handleSubmit}>
         <p className="mb-4 text-ink-600">{complaint.title}</p>
         <Field label="Resolution note" hint="The person who reported this will see your note.">
           <textarea className="input" rows="4" placeholder="Describe how the issue was resolved" value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         <div className="mt-6 flex justify-end gap-3">
-          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
-          <button type="submit" className="btn btn-success">Mark as resolved</button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <SubmitButton variant="success" status={status} busyLabel="Saving">Mark as resolved</SubmitButton>
         </div>
-      </form>
-    </Modal>
+      </Form>
+    </AnimatedModal>
   );
 };
 
-const ComplaintCard = ({ complaint, user, onStatus, onResolve }) => {
+const ComplaintCard = ({ complaint, user, onStatus, onResolve, phaseOf, glowing }) => {
   const Icon = COMPLAINT_ICONS[complaint.category] || COMPLAINT_ICONS.Other;
   const { status } = complaint;
   const actionable = isStaff(user) && (status === 'Pending' || status === 'In Progress');
   const photos = (complaint.photos || []).filter((src) => /^(data:image\/|https?:\/\/)/.test(src));
+  const statusButton = (next, label, busyLabel, variant) => (
+    <Button size="sm" variant={variant} status={phaseOf(complaint._id, next)} busyLabel={busyLabel} onClick={() => onStatus(complaint._id, next)}>{label}</Button>
+  );
   return (
-    <article className="card p-5 transition-shadow hover:shadow-lift sm:p-6">
-      <div className="flex gap-4">
+    <article className="card relative p-5 sm:p-6">
+      <Glow show={glowing} />
+      <div className="relative flex gap-4">
         <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neel-50 text-xl text-neel-600 sm:flex">
           <Icon aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="flex items-start justify-between gap-4">
             <h2 className="text-xl font-semibold leading-snug">{complaint.title}</h2>
-            <StatusBadge status={status} />
+            <span className="mt-0.5 shrink-0"><StatusBadge status={status} /></span>
           </div>
           <p className="mt-1.5 max-w-[70ch] whitespace-pre-line text-ink-600">{complaint.description}</p>
 
@@ -127,44 +142,57 @@ const ComplaintCard = ({ complaint, user, onStatus, onResolve }) => {
             {isStaff(user) && complaint.userId?.name && <span className="flex items-center gap-1.5"><LuUser aria-hidden="true" />{complaint.userId.name}</span>}
           </div>
 
-          {status === 'Resolved' && complaint.resolutionNote && (
+          <Slide show={status === 'Resolved' && Boolean(complaint.resolutionNote)}>
             <div className="mt-4 rounded-lg bg-dhaan-50 px-4 py-3">
               <p className="text-sm font-bold text-dhaan-700">How it was resolved</p>
               <p className="mt-0.5 text-ink-700">{complaint.resolutionNote}</p>
             </div>
-          )}
+          </Slide>
 
-          {actionable && (
-            <div className="mt-5 flex flex-wrap gap-2 border-t border-ink-100 pt-4">
-              {status === 'Pending' && (
-                <button type="button" onClick={() => onStatus(complaint._id, 'In Progress')} className="btn btn-sm btn-primary">Start work</button>
-              )}
+          <Slide show={actionable} className="-mx-1 -mb-1 px-1">
+            <div className="mt-5 flex flex-wrap gap-2 border-t border-ink-100 pb-1 pt-4">
+              {status === 'Pending' && statusButton('In Progress', 'Start work', 'Starting', 'primary')}
               {status === 'In Progress' && (
                 <>
-                  <button type="button" onClick={() => onResolve(complaint)} className="btn btn-sm btn-success">Mark as resolved</button>
-                  <button type="button" onClick={() => onStatus(complaint._id, 'Pending')} className="btn btn-sm btn-quiet">Move to pending</button>
+                  <Button size="sm" variant="success" onClick={() => onResolve(complaint)}>Mark as resolved</Button>
+                  {statusButton('Pending', 'Move to pending', 'Moving', 'quiet')}
                 </>
               )}
-              {status === 'Pending' && user?.role === 'admin' && (
-                <button type="button" onClick={() => onStatus(complaint._id, 'Rejected')} className="btn btn-sm btn-quiet-danger">Reject</button>
-              )}
+              {status === 'Pending' && user?.role === 'admin' && statusButton('Rejected', 'Reject', 'Rejecting', 'quiet-danger')}
             </div>
-          )}
+          </Slide>
         </div>
       </div>
     </article>
   );
 };
 
+const ComplaintSkeleton = () => (
+  <SkeletonCards>
+    <div className="flex gap-4">
+      <Skeleton className="hidden h-11 w-11 shrink-0 rounded-xl sm:block" />
+      <div className="flex-1">
+        <div className="flex justify-between gap-4"><Skeleton className="h-6 w-2/5" /><Skeleton className="h-5 w-20" /></div>
+        <Skeleton className="mt-3 h-5 w-3/4" />
+        <Skeleton className="mt-5 h-4 w-3/5" />
+        <div className="mt-5 border-t border-ink-100 pt-4"><Skeleton className="h-9 w-28 rounded-lg" /></div>
+      </div>
+    </div>
+  </SkeletonCards>
+);
+
 const Complaints = () => {
   const { user } = useContext(AuthContext);
   const [complaints, setComplaints] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [resolving, setResolving] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterCategory, setFilterCategory] = useState('All');
+  const { change, settle, glowing, phaseOf } = useComplaintActions(setComplaints);
+  const intro = useFirstVisit('complaints');
   const resident = user?.role === 'villager';
 
   useEffect(() => { loadComplaints(); }, []);
@@ -173,42 +201,36 @@ const Complaints = () => {
     try {
       const { data } = await getComplaints();
       setComplaints(data);
+      setFailed(false);
     } catch (error) {
       toast.error('Failed to load complaints');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleStatusUpdate = async (complaintId, newStatus) => {
-    try {
-      await updateComplaint(complaintId, { status: newStatus });
-      toast.success('Status updated successfully');
-      loadComplaints();
-    } catch (error) {
-      toast.error('Failed to update status');
-    }
-  };
+  const handleStatusUpdate = (complaintId, newStatus) => change(complaintId, { status: newStatus }, {
+    request: () => updateComplaint(complaintId, { status: newStatus }),
+    success: 'Status updated successfully',
+    failure: 'Failed to update status. Nothing was changed, please try again.',
+    reload: loadComplaints,
+  });
 
-  const handleResolutionUpdate = async (complaintId, resolutionNote) => {
-    try {
-      await updateComplaint(complaintId, { status: 'Resolved', resolutionNote });
-      toast.success('Complaint resolved successfully');
-      setResolving(null);
-      loadComplaints();
-    } catch (error) {
-      toast.error('Failed to resolve complaint');
-    }
+  const handleResolved = (complaintId, changes) => {
+    settle(complaintId, changes);
+    loadComplaints();
   };
 
   const term = searchTerm.toLowerCase();
   const filtered = complaints.filter((complaint) =>
     (complaint.title.toLowerCase().includes(term) || complaint.description.toLowerCase().includes(term))
-    && (filterStatus === 'All' || complaint.status === filterStatus)
+    // A complaint that was just fixed stays long enough to be seen turning green
+    && (filterStatus === 'All' || complaint.status === filterStatus || complaint._id === glowing)
     && (filterCategory === 'All' || complaint.category === filterCategory));
   const isFiltered = searchTerm || filterStatus !== 'All' || filterCategory !== 'All';
   const count = (status) => complaints.filter((complaint) => complaint.status === status).length;
-  const reportButton = <button type="button" onClick={() => setShowForm(true)} className="btn btn-primary"><LuPlus className="text-lg" />New complaint</button>;
+  const reportButton = <Button onClick={() => setShowForm(true)}><LuPlus className="text-lg" />New complaint</Button>;
 
   return (
     <Page>
@@ -220,6 +242,7 @@ const Complaints = () => {
 
       <StatRow
         loading={loading}
+        intro={intro}
         items={[
           { label: 'Total', value: complaints.length },
           { label: 'Pending', value: count('Pending'), dot: 'bg-sarson-400' },
@@ -229,34 +252,47 @@ const Complaints = () => {
       />
 
       <Toolbar search={searchTerm} onSearch={setSearchTerm} placeholder="Search complaints">
-        <Select
-          aria-label="Filter by status"
+        <FilterMenu
+          label="Filter by status"
           value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          onChange={setFilterStatus}
           options={[{ value: 'All', label: 'Any status' }, 'Pending', 'Assigned', 'In Progress', 'Resolved', 'Rejected']}
         />
-        <Select
-          aria-label="Filter by category"
+        <FilterMenu
+          label="Filter by category"
           value={filterCategory}
-          onChange={(e) => setFilterCategory(e.target.value)}
+          onChange={setFilterCategory}
           options={[{ value: 'All', label: 'Any category' }, ...COMPLAINT_CATEGORIES]}
         />
       </Toolbar>
 
-      {loading ? <SkeletonList /> : filtered.length ? (
-        <div className="space-y-4">
-          {filtered.map((complaint) => (
-            <ComplaintCard key={complaint._id} complaint={complaint} user={user} onStatus={handleStatusUpdate} onResolve={setResolving} />
-          ))}
-        </div>
-      ) : (
-        <EmptyState icon={LuMegaphone} title={isFiltered ? 'No matching complaints' : 'No complaints yet'} action={!isFiltered && resident && reportButton}>
-          {isFiltered ? 'Try a different search or clear the filters.' : resident ? 'When something in the village needs fixing, report it here.' : 'Complaints from residents will appear here.'}
-        </EmptyState>
-      )}
+      <LoadSwap loading={loading} skeleton={<ComplaintSkeleton />}>
+        {failed && !complaints.length ? <ErrorState what="complaints" onRetry={loadComplaints} /> : filtered.length ? (
+          <AnimatedList items={filtered} className="space-y-4">
+            {filtered.map((complaint, index) => (
+              <AnimatedItem key={complaint._id} index={index}>
+                <ComplaintCard
+                  complaint={complaint}
+                  user={user}
+                  onStatus={handleStatusUpdate}
+                  onResolve={setResolving}
+                  phaseOf={phaseOf}
+                  glowing={glowing === complaint._id}
+                />
+              </AnimatedItem>
+            ))}
+          </AnimatedList>
+        ) : (
+          <EmptyState art={isFiltered ? 'search' : 'complaints'} title={isFiltered ? 'No matching complaints' : 'No complaints yet'} action={!isFiltered && resident && reportButton}>
+            {isFiltered ? 'Try a different search or clear the filters.' : resident ? 'When something in the village needs fixing, report it here.' : 'Complaints from residents will appear here.'}
+          </EmptyState>
+        )}
+      </LoadSwap>
 
-      {showForm && <ComplaintForm onClose={() => setShowForm(false)} onCreated={() => { setShowForm(false); loadComplaints(); }} />}
-      {resolving && <ResolveForm complaint={resolving} onClose={() => setResolving(null)} onResolve={handleResolutionUpdate} />}
+      <AnimatePresence>
+        {showForm && <ComplaintForm key="form" onClose={() => setShowForm(false)} onCreated={loadComplaints} />}
+        {resolving && <ResolveForm key="resolve" complaint={resolving} onClose={() => setResolving(null)} onResolved={handleResolved} />}
+      </AnimatePresence>
     </Page>
   );
 };

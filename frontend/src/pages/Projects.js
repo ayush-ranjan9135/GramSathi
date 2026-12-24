@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { AnimatePresence } from 'motion/react';
 import { toast } from 'react-toastify';
-import { LuHardHat, LuPencil, LuPhone, LuPlus } from 'react-icons/lu';
+import { LuPencil, LuPhone, LuPlus } from 'react-icons/lu';
 import { getProjects, createProject, updateProject } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
-import { EmptyState, Field, Modal, Page, PageHeader, Progress, Select, SkeletonList, StatusBadge, SubmitButton } from '../components/ui';
+import { Button, EmptyState, ErrorState, Field, AnimatedModal, Page, PageHeader, Progress, Select, Skeleton, SkeletonCards, StatusBadge, SubmitButton } from '../components/ui';
+import { AnimatedItem, AnimatedList, CountUp, Form, LoadSwap, useSave } from '../motion';
 import { formatDate, isAdmin, rupees } from '../utils/format';
 
 const EMPTY_FORM = {
@@ -29,26 +31,19 @@ const toForm = (project) => ({
 
 const ProjectForm = ({ project, onClose, onSaved }) => {
   const [formData, setFormData] = useState(project ? toForm(project) : EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
+  const { status, run } = useSave();
   const bind = (field) => ({ value: formData[field], onChange: (e) => setFormData({ ...formData, [field]: e.target.value }) });
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      if (project) await updateProject(project._id, formData);
-      else await createProject(formData);
-      toast.success(project ? 'Project updated successfully' : 'Project created successfully');
-      onSaved();
-    } catch (error) {
-      toast.error('Failed to save project');
-      setSaving(false);
-    }
-  };
+  const handleSubmit = () => run(() => (project ? updateProject(project._id, formData) : createProject(formData)), {
+    success: project ? 'Project updated successfully' : 'Project created successfully',
+    failure: 'Failed to save project',
+    saved: onSaved,
+    after: onClose,
+  });
 
   return (
-    <Modal title={project ? 'Update project' : 'New project'} onClose={onClose} size="max-w-2xl">
-      <form onSubmit={handleSubmit}>
+    <AnimatedModal title={project ? 'Update project' : 'New project'} onClose={onClose} size="max-w-2xl">
+      <Form onSubmit={handleSubmit}>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Project name" className="sm:col-span-2"><input type="text" className="input" required {...bind('name')} /></Field>
           <Field label="Description" className="sm:col-span-2"><textarea className="input" rows="3" required {...bind('description')} /></Field>
@@ -65,18 +60,18 @@ const ProjectForm = ({ project, onClose, onSaved }) => {
           </Field>
         </div>
         <div className="mt-6 flex justify-end gap-3">
-          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
-          <SubmitButton busy={saving} busyLabel="Saving">{project ? 'Save changes' : 'Create project'}</SubmitButton>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <SubmitButton status={status} busyLabel="Saving">{project ? 'Save changes' : 'Create project'}</SubmitButton>
         </div>
-      </form>
-    </Modal>
+      </Form>
+    </AnimatedModal>
   );
 };
 
-const ProjectCard = ({ project, onEdit }) => {
+const ProjectCard = ({ project, onEdit, intro }) => {
   const overBudget = project.spent > project.budget;
   return (
-    <article className="card flex flex-col p-5 transition-shadow hover:shadow-lift sm:p-6">
+    <article className="card flex h-full flex-col p-5 sm:p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold leading-snug">{project.name}</h2>
@@ -89,9 +84,9 @@ const ProjectCard = ({ project, onEdit }) => {
       <div className="mt-auto pt-5">
         <div className="mb-2 flex items-baseline justify-between">
           <span className="text-sm font-medium text-ink-500">Work done</span>
-          <span className="font-display text-2xl font-bold leading-none">{project.progress}%</span>
+          <span className="font-display text-2xl font-bold leading-none"><CountUp value={project.progress} format={(value) => `${value}%`} play={intro} /></span>
         </div>
-        <Progress value={project.progress} tone={BAR_TONE[project.status]} label={`${project.name} progress`} />
+        <Progress value={project.progress} tone={BAR_TONE[project.status]} play={intro} label={`${project.name} progress`} />
       </div>
 
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-ink-100 pt-5 text-sm">
@@ -111,23 +106,37 @@ const ProjectCard = ({ project, onEdit }) => {
               <>
                 <p className="font-semibold">{project.contractorName}</p>
                 {project.contractorContact && (
-                  <a href={`tel:${project.contractorContact}`} className="mt-0.5 inline-flex items-center gap-1.5 text-ink-500 hover:text-neel-600"><LuPhone aria-hidden="true" />{project.contractorContact}</a>
+                  <a href={`tel:${project.contractorContact}`} className="mt-0.5 inline-flex items-center gap-1.5 rounded-sm text-ink-500 transition-colors duration-hover hover:text-neel-600 active:text-neel-800"><LuPhone aria-hidden="true" />{project.contractorContact}</a>
                 )}
               </>
             )}
           </div>
-          {onEdit && <button type="button" onClick={() => onEdit(project)} className="btn btn-sm btn-secondary" aria-label={`Update ${project.name}`}><LuPencil />Update</button>}
+          {onEdit && <Button variant="secondary" size="sm" onClick={() => onEdit(project)} aria-label={`Update ${project.name}`}><LuPencil />Update</Button>}
         </div>
       )}
     </article>
   );
 };
 
+const ProjectSkeleton = () => (
+  <SkeletonCards count={4} className="grid gap-5 md:grid-cols-2">
+    <div className="flex justify-between"><Skeleton className="h-6 w-1/2" /><Skeleton className="h-6 w-20" /></div>
+    <Skeleton className="mt-2 h-4 w-20" />
+    <Skeleton className="mt-4 h-5 w-4/5" />
+    <Skeleton className="mt-8 h-2 rounded-full" />
+    <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-ink-100 pt-5">
+      {[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-10 w-28" />)}
+    </div>
+    <div className="mt-5 flex justify-between border-t border-ink-100 pt-4"><Skeleton className="h-9 w-32" /><Skeleton className="h-9 w-24" /></div>
+  </SkeletonCards>
+);
+
 const Projects = () => {
   const { user } = useContext(AuthContext);
   const admin = isAdmin(user);
   const [projects, setProjects] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   // null: closed, 'new': creating, otherwise the project being edited
   const [editing, setEditing] = useState(null);
 
@@ -137,36 +146,45 @@ const Projects = () => {
     try {
       const { data } = await getProjects();
       setProjects(data);
+      setFailed(false);
     } catch (error) {
       toast.error('Failed to load projects');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   };
 
-  const createButton = admin && <button type="button" onClick={() => setEditing('new')} className="btn btn-primary"><LuPlus className="text-lg" />New project</button>;
+  const createButton = admin && <Button onClick={() => setEditing('new')}><LuPlus className="text-lg" />New project</Button>;
 
   return (
     <Page>
       <PageHeader title="Projects" description="Development work in the village, with budgets and progress." action={createButton} />
 
-      {loading ? <SkeletonList count={4} className="grid gap-5 md:grid-cols-2" /> : projects.length ? (
-        <div className="grid gap-5 md:grid-cols-2">
-          {projects.map((project) => <ProjectCard key={project._id} project={project} onEdit={admin ? setEditing : null} />)}
-        </div>
-      ) : (
-        <EmptyState icon={LuHardHat} title="No projects yet" action={createButton}>
-          {admin ? 'Add the first development project to start tracking its budget and progress.' : 'Development projects will appear here once they are added.'}
-        </EmptyState>
-      )}
+      <LoadSwap loading={loading} skeleton={<ProjectSkeleton />}>
+        {failed && !projects.length ? <ErrorState what="projects" onRetry={loadProjects} /> : projects.length ? (
+          <AnimatedList items={projects} className="grid gap-5 md:grid-cols-2">
+            {projects.map((project, index) => (
+              <AnimatedItem key={project._id} index={index}><ProjectCard project={project} intro={index < 8} onEdit={admin ? setEditing : null} /></AnimatedItem>
+            ))}
+          </AnimatedList>
+        ) : (
+          <EmptyState art="projects" title="No projects yet" action={createButton}>
+            {admin ? 'Add the first development project to start tracking its budget and progress.' : 'Development projects will appear here once they are added.'}
+          </EmptyState>
+        )}
+      </LoadSwap>
 
-      {editing && (
-        <ProjectForm
-          project={editing === 'new' ? null : editing}
-          onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); loadProjects(); }}
-        />
-      )}
+      <AnimatePresence>
+        {editing && (
+          <ProjectForm
+            key="form"
+            project={editing === 'new' ? null : editing}
+            onClose={() => setEditing(null)}
+            onSaved={loadProjects}
+          />
+        )}
+      </AnimatePresence>
     </Page>
   );
 };
