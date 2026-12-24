@@ -6,7 +6,11 @@ export const formatDate = (value, options = { day: 'numeric', month: 'short', ye
   value ? new Date(value).toLocaleDateString('en-IN', options) : '';
 
 export const formatDateTime = (value) =>
-  new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+/** Notification texts can carry a raw JavaScript or ISO date from the server; show it the way every other date looks. */
+const RAW_DATE = /(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) [A-Z][a-z]{2} \d{1,2} \d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d{4}(?: \([^)]*\))?|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
+export const readableDates = (text) => String(text || '').replace(RAW_DATE, (raw) => formatDate(raw.replace(/ \(.*\)$/, '')));
 
 /** Events store time as "HH:mm"; anything else is shown as entered. */
 export const formatTime = (value) => {
