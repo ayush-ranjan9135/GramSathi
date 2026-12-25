@@ -1,0 +1,56 @@
+/* Effects that only the landing page uses; downloaded with it, not with the app. */
+
+/* Hero headline: each word sits in its own window and rises by line */
+.rise-word { display: inline-block; overflow: hidden; padding-block: .12em; margin-block: -.12em; padding-right: .06em; margin-right: -.06em; vertical-align: top; }
+.rise-word > span { display: inline-block; animation: rise-word .7s cubic-bezier(.22, 1, .36, 1) both; animation-delay: calc(var(--line, 0) * 100ms + 60ms); }
+@keyframes rise-word { from { transform: translateY(115%); } }
+
+/* Hero cards breathe on their pins */
+.float { animation: float 3.6s ease-in-out infinite alternate; }
+@keyframes float { from { transform: translateY(2px); } to { transform: translateY(-4px); } }
+@media (max-width: 767px) { .float { animation: none; } }
+
+/* Ruled page of a panchayat register */
+.register-page {
+  background-color: #fffdf5;
+  background-image:
+    linear-gradient(90deg, transparent 51px, #e9a79d 51px, #e9a79d 52px, transparent 52px),
+    repeating-linear-gradient(#fffdf5 0 35px, #cfdaf0 35px 36px);
+}
+
+/*
+ * Ink that writes itself. An inline background treats wrapped lines as one long line,
+ * so the ink runs to the end of the first line before it starts the second.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .ink {
+    color: transparent;
+    background: linear-gradient(var(--ink), var(--ink)) no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    background-size: 0% 100%;
+  }
+  .ink-written .ink { background-size: 100% 100%; transition: background-size .6s linear; transition-delay: var(--at, 0ms); }
+}
+@media print { .ink { color: var(--ink) !important; } }
+
+/* A single band of light across the main button on hover */
+.shine { position: relative; overflow: hidden; }
+.shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .6) 50%, transparent 65%);
+  transform: translateX(-110%);
+}
+@media (hover: hover) {
+  .shine:hover::after, .shine:focus-visible::after { transform: translateX(110%); transition: transform .8s cubic-bezier(.22, 1, .36, 1); }
+}
+
+/* Closing field: rows lean from the horizon at their own speeds, as if seen from a slow bus */
+.field-row { transform-origin: 720px 44px; animation: field-row var(--pace, 18s) ease-in-out infinite alternate; }
+@keyframes field-row { from { transform: skewX(calc(var(--lean, 2) * -1deg)); } to { transform: skewX(calc(var(--lean, 2) * 1deg)); } }
+.field-hill { animation: field-hill 26s ease-in-out infinite alternate; }
+@keyframes field-hill { from { transform: translateX(-30px); } to { transform: translateX(30px); } }
+.field-light { animation: field-light 13s ease-in-out infinite; }
+@keyframes field-light { from { transform: translateX(-560px); } 70%, to { transform: translateX(1600px); } }

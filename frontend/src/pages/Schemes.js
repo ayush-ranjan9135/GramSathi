@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { AnimatePresence } from 'motion/react';
 import { toast } from 'react-toastify';
-import { LuCheck, LuExternalLink, LuPlus, LuScrollText, LuTrash2 } from 'react-icons/lu';
+import { LuCheck, LuExternalLink, LuPlus, LuTrash2 } from 'react-icons/lu';
 import { getSchemes, createScheme, deleteScheme } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
-import { Badge, ConfirmDialog, EmptyState, Field, Modal, Page, PageHeader, Select, SkeletonList, SubmitButton, Toolbar } from '../components/ui';
+import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, Field, FilterMenu, AnimatedModal, Page, PageHeader, Select, Skeleton, SkeletonCards, SubmitButton, Toolbar } from '../components/ui';
+import { AnimatedItem, AnimatedList, Form, LoadSwap, useSave } from '../motion';
 import { isAdmin } from '../utils/format';
 
 const EMPTY_FORM = { name: '', description: '', category: 'Pension', eligibility: '', documents: '', benefits: '', applyLink: '' };
@@ -11,25 +13,19 @@ const CATEGORIES = ['Pension', 'Housing', 'Education', 'Agriculture', 'Healthcar
 
 const SchemeForm = ({ onClose, onSaved }) => {
   const [formData, setFormData] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
+  const { status, run } = useSave();
   const bind = (field) => ({ value: formData[field], onChange: (e) => setFormData({ ...formData, [field]: e.target.value }) });
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await createScheme(formData);
-      toast.success('Scheme added successfully');
-      onSaved();
-    } catch (error) {
-      toast.error('Failed to add scheme');
-      setSaving(false);
-    }
-  };
+  const handleSubmit = () => run(() => createScheme(formData), {
+    success: 'Scheme added successfully',
+    failure: 'Failed to add scheme',
+    saved: onSaved,
+    after: onClose,
+  });
 
   return (
-    <Modal title="Add scheme" onClose={onClose} size="max-w-2xl">
-      <form onSubmit={handleSubmit} className="space-y-5">
+    <AnimatedModal title="Add scheme" onClose={onClose} size="max-w-2xl">
+      <Form onSubmit={handleSubmit} className="space-y-5">
         <div className="grid gap-5 sm:grid-cols-[1fr_200px]">
           <Field label="Scheme name"><input type="text" className="input" required {...bind('name')} /></Field>
           <Field label="Category"><Select options={CATEGORIES} {...bind('category')} /></Field>
@@ -40,11 +36,11 @@ const SchemeForm = ({ onClose, onSaved }) => {
         <Field label="Benefits" hint="One benefit per line"><textarea className="input" rows="3" required {...bind('benefits')} /></Field>
         <Field label="Application link (optional)"><input type="url" className="input" placeholder="https://" {...bind('applyLink')} /></Field>
         <div className="flex justify-end gap-3 pt-1">
-          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
-          <SubmitButton busy={saving} busyLabel="Adding">Add scheme</SubmitButton>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <SubmitButton status={status} busyLabel="Adding">Add scheme</SubmitButton>
         </div>
-      </form>
-    </Modal>
+      </Form>
+    </AnimatedModal>
   );
 };
 
@@ -61,11 +57,25 @@ const Checklist = ({ title, text }) => (
   </div>
 );
 
+const SchemeSkeleton = () => (
+  <SkeletonCards className="space-y-5">
+    <Skeleton className="h-7 w-2/5" />
+    <Skeleton className="mt-3 h-5 w-3/5" />
+    <div className="mt-6 grid gap-6 border-t border-ink-100 pt-6 md:grid-cols-3">
+      {[1, 2, 3].map((n) => (
+        <div key={n}><Skeleton className="h-4 w-28" /><Skeleton className="mt-3 h-4 w-4/5" /><Skeleton className="mt-2.5 h-4 w-3/5" /></div>
+      ))}
+    </div>
+    <Skeleton className="mt-6 h-[42px] w-64 rounded-lg" />
+  </SkeletonCards>
+);
+
 const Schemes = () => {
   const { user } = useContext(AuthContext);
   const admin = isAdmin(user);
   const [schemes, setSchemes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -77,8 +87,10 @@ const Schemes = () => {
     try {
       const { data } = await getSchemes();
       setSchemes(data);
+      setFailed(false);
     } catch (error) {
       toast.error('Failed to load schemes');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -102,64 +114,68 @@ const Schemes = () => {
     && (filterCategory === 'All' || scheme.category === filterCategory));
   const isFiltered = searchTerm || filterCategory !== 'All';
   const count = (category) => schemes.filter((scheme) => scheme.category === category).length;
-  const addButton = admin && <button type="button" onClick={() => setShowForm(true)} className="btn btn-primary"><LuPlus className="text-lg" />Add scheme</button>;
+  const addButton = admin && <Button onClick={() => setShowForm(true)}><LuPlus className="text-lg" />Add scheme</Button>;
 
   return (
     <Page>
       <PageHeader title="Welfare schemes" description="Check who can apply, which documents you need, and where to apply." action={addButton} />
 
       <Toolbar search={searchTerm} onSearch={setSearchTerm} placeholder="Search schemes">
-        <Select
-          aria-label="Filter by category"
+        <FilterMenu
+          label="Filter by category"
           value={filterCategory}
-          onChange={(e) => setFilterCategory(e.target.value)}
+          onChange={setFilterCategory}
           options={[{ value: 'All', label: `All schemes (${schemes.length})` }, ...CATEGORIES.map((value) => ({ value, label: `${value} (${count(value)})` }))]}
         />
       </Toolbar>
 
-      {loading ? <SkeletonList /> : filtered.length ? (
-        <div className="space-y-5">
-          {filtered.map((scheme) => (
-            <article key={scheme._id} className="card p-5 transition-shadow hover:shadow-lift sm:p-7">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                    <h2 className="text-2xl font-semibold leading-tight">{scheme.name}</h2>
-                    <Badge tone="neel">{scheme.category}</Badge>
+      <LoadSwap loading={loading} skeleton={<SchemeSkeleton />}>
+        {failed && !schemes.length ? <ErrorState what="schemes" onRetry={loadSchemes} /> : filtered.length ? (
+          <AnimatedList items={filtered} className="space-y-5">
+            {filtered.map((scheme, index) => (
+              <AnimatedItem as="article" key={scheme._id} index={index} className="card p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <h2 className="text-2xl font-semibold leading-tight">{scheme.name}</h2>
+                      <Badge tone="neel">{scheme.category}</Badge>
+                    </div>
+                    <p className="mt-2 max-w-[70ch] text-ink-600">{scheme.description}</p>
                   </div>
-                  <p className="mt-2 max-w-[70ch] text-ink-600">{scheme.description}</p>
+                  {admin && (
+                    <button type="button" onClick={() => setDeleting(scheme)} className="icon-btn -mr-2 -mt-1 hover:!bg-laal-50 hover:!text-laal-600" aria-label={`Delete ${scheme.name}`}>
+                      <LuTrash2 className="text-lg" />
+                    </button>
+                  )}
                 </div>
-                {admin && (
-                  <button type="button" onClick={() => setDeleting(scheme)} className="icon-btn -mr-2 -mt-1 hover:!bg-laal-50 hover:!text-laal-600" aria-label={`Delete ${scheme.name}`}>
-                    <LuTrash2 className="text-lg" />
-                  </button>
+                <div className="mt-6 grid gap-6 border-t border-ink-100 pt-6 md:grid-cols-3">
+                  <Checklist title="Who can apply" text={scheme.eligibility} />
+                  <Checklist title="Documents needed" text={scheme.documents} />
+                  <Checklist title="Benefits" text={scheme.benefits} />
+                </div>
+                {scheme.applyLink && (
+                  <Button as="a" href={scheme.applyLink} target="_blank" rel="noopener noreferrer" className="mt-6">
+                    Apply on the scheme website <LuExternalLink aria-hidden="true" />
+                  </Button>
                 )}
-              </div>
-              <div className="mt-6 grid gap-6 border-t border-ink-100 pt-6 md:grid-cols-3">
-                <Checklist title="Who can apply" text={scheme.eligibility} />
-                <Checklist title="Documents needed" text={scheme.documents} />
-                <Checklist title="Benefits" text={scheme.benefits} />
-              </div>
-              {scheme.applyLink && (
-                <a href={scheme.applyLink} target="_blank" rel="noopener noreferrer" className="btn btn-primary mt-6">
-                  Apply on the scheme website <LuExternalLink aria-hidden="true" />
-                </a>
-              )}
-            </article>
-          ))}
-        </div>
-      ) : (
-        <EmptyState icon={LuScrollText} title={isFiltered ? 'No matching schemes' : 'No schemes yet'} action={!isFiltered && addButton}>
-          {isFiltered ? 'Try a different search or category.' : 'Government welfare schemes will be listed here once they are added.'}
-        </EmptyState>
-      )}
+              </AnimatedItem>
+            ))}
+          </AnimatedList>
+        ) : (
+          <EmptyState art={isFiltered ? 'search' : 'schemes'} title={isFiltered ? 'No matching schemes' : 'No schemes yet'} action={!isFiltered && addButton}>
+            {isFiltered ? 'Try a different search or category.' : 'Government welfare schemes will be listed here once they are added.'}
+          </EmptyState>
+        )}
+      </LoadSwap>
 
-      {showForm && <SchemeForm onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); loadSchemes(); }} />}
-      {deleting && (
-        <ConfirmDialog title="Delete this scheme?" confirmLabel="Delete scheme" onConfirm={handleDelete} onCancel={() => setDeleting(null)}>
-          "{deleting.name}" will be removed for everyone. This can't be undone.
-        </ConfirmDialog>
-      )}
+      <AnimatePresence>
+        {showForm && <SchemeForm key="form" onClose={() => setShowForm(false)} onSaved={loadSchemes} />}
+        {deleting && (
+          <ConfirmDialog key="delete" title="Delete this scheme?" confirmLabel="Delete scheme" onConfirm={handleDelete} onCancel={() => setDeleting(null)}>
+            "{deleting.name}" will be removed for everyone. This can't be undone.
+          </ConfirmDialog>
+        )}
+      </AnimatePresence>
     </Page>
   );
 };

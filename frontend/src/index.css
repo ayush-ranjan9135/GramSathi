@@ -34,34 +34,45 @@
   /* Buttons */
   .btn {
     @apply inline-flex min-h-[42px] items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 py-2
-      text-sm font-semibold transition duration-150 active:translate-y-px
+      text-sm font-semibold transition duration-hover ease-enter active:scale-[.97] active:duration-press
       disabled:pointer-events-none disabled:opacity-55;
   }
   .btn-lg { @apply min-h-[52px] rounded-xl px-6 text-base; }
   .btn-sm { @apply min-h-[36px] px-3 py-1.5 text-[13px]; }
-  .btn-primary { @apply bg-neel-600 text-white shadow-card hover:bg-neel-700; }
-  .btn-accent { @apply bg-sarson-400 text-ink-900 hover:bg-sarson-300; }
-  .btn-success { @apply bg-dhaan-600 text-white hover:bg-dhaan-700; }
-  .btn-danger { @apply bg-laal-600 text-white hover:bg-laal-700; }
-  .btn-secondary { @apply border border-ink-200 bg-white text-ink-800 hover:border-ink-300 hover:bg-ink-50; }
-  .btn-quiet { @apply text-ink-600 hover:bg-ink-100 hover:text-ink-900; }
-  .btn-quiet-danger { @apply text-laal-600 hover:bg-laal-50; }
+  .btn-primary { @apply bg-neel-600 text-white shadow-card hover:bg-neel-700 active:bg-neel-800; }
+  .btn-accent { @apply bg-sarson-400 text-ink-900 shadow-card hover:bg-sarson-300 active:bg-sarson-500; }
+  .btn-success { @apply bg-dhaan-600 text-white shadow-card hover:bg-dhaan-700 active:bg-dhaan-800; }
+  .btn-danger { @apply bg-laal-600 text-white shadow-card hover:bg-laal-700; }
+  .btn-secondary { @apply border border-ink-200 bg-white text-ink-800 shadow-card hover:border-ink-300 hover:bg-ink-50 active:bg-ink-100; }
+  .btn-outline-light { @apply border border-white/40 text-white hover:border-white/70 hover:bg-white/10 active:bg-white/20; }
+  .btn-quiet { @apply text-ink-600 hover:bg-ink-100 hover:text-ink-900 active:bg-ink-200; }
+  .btn-quiet-danger { @apply text-laal-600 hover:bg-laal-50 active:bg-laal-100; }
+  /* A button that is working or finished keeps its full colour */
+  .btn[data-status] { @apply opacity-100; }
 
   .icon-btn {
-    @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-ink-500 transition
-      hover:bg-ink-100 hover:text-ink-900;
+    @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-ink-500 transition duration-hover ease-enter
+      hover:bg-ink-100 hover:text-ink-900 active:scale-90 active:duration-press
+      disabled:pointer-events-none disabled:opacity-55;
   }
 
   /* Surfaces */
   .card { @apply rounded-card border border-ink-200/80 bg-white shadow-card; }
+  /* Only for surfaces that can be clicked */
+  .lift {
+    @apply transition duration-hover ease-enter hover:-translate-y-0.5 hover:shadow-lift
+      active:translate-y-0 active:shadow-card active:duration-press;
+  }
 
   /* Form controls */
   .input {
-    @apply w-full rounded-lg border border-ink-300 bg-white px-3.5 py-2.5 text-[15px] text-ink-900 transition
-      placeholder:text-ink-400 hover:border-ink-400
-      focus:border-neel-500 focus:outline-none focus:ring-4 focus:ring-neel-500/15;
+    @apply w-full rounded-lg border border-ink-300 bg-white px-3.5 py-2.5 text-[15px] text-ink-900
+      transition duration-hover ease-enter placeholder:text-ink-400 hover:border-ink-400
+      focus:border-neel-500 focus:outline-none focus:ring-4 focus:ring-neel-500/15
+      disabled:cursor-not-allowed disabled:bg-ink-50 disabled:text-ink-400;
   }
-  select.input {
+  .input[aria-invalid='true'] { @apply border-laal-500 focus:ring-laal-500/15; }
+  select.input, .select-face {
     @apply cursor-pointer appearance-none pr-10;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23646E86' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
     background-position: right 12px center;
@@ -69,50 +80,64 @@
   }
   .field-label { @apply mb-1.5 block text-sm font-semibold text-ink-700; }
 
-  .link { @apply font-semibold text-neel-600 underline-offset-4 hover:text-neel-700 hover:underline; }
-
-  /* Ruled page of a panchayat register, used on the landing page */
-  .register-page {
-    background-color: #fffdf5;
-    background-image:
-      linear-gradient(90deg, transparent 51px, #e9a79d 51px, #e9a79d 52px, transparent 52px),
-      repeating-linear-gradient(#fffdf5 0 35px, #cfdaf0 35px 36px);
+  .link {
+    @apply rounded-sm font-semibold text-neel-600 underline decoration-transparent underline-offset-4 transition-colors duration-hover
+      hover:text-neel-700 hover:decoration-current active:text-neel-800;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
-
-  /* Only hidden once JS has marked the element, so content never depends on it */
-  .reveal { opacity: 0; transform: translateY(22px); }
-  .reveal.is-visible {
-    opacity: 1;
-    transform: none;
-    transition: opacity .6s ease-out, transform .7s cubic-bezier(.2, .8, .2, 1);
-    transition-delay: var(--reveal-delay, 0ms);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  /* Toasts close when their countdown bar ends, so that one animation has to keep its real length */
+  *:not(.Toastify__progress-bar), *::before, *::after {
     animation-duration: .01ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;
+    transition-delay: 0ms !important;
   }
 }
 
-/* Toasts, matched to the app surfaces */
-:root {
+/* Looping effects stop while their section is off screen; see usePauseOffscreen */
+[data-paused] .loop, [data-paused].loop { animation-play-state: paused !important; }
+
+/* Printing should not depend on having scrolled past everything first */
+@media print {
+  [data-reveal] { opacity: 1 !important; transform: none !important; }
+}
+
+/* A line drawing that sketches itself once. Shapes need pathLength="1". */
+.draw path, .draw circle, .draw rect {
+  stroke-dasharray: 1;
+  animation: draw .7s cubic-bezier(.65, 0, .35, 1) both;
+  animation-delay: calc(var(--i, 0) * 110ms + 120ms);
+}
+@keyframes draw {
+  from { stroke-dashoffset: 1; opacity: 0; }
+  2% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+
+/* Toasts, matched to the app surfaces. The library's own stylesheet loads later, so these need to be more specific. */
+html:root {
   --toastify-font-family: Manrope, system-ui, sans-serif;
   --toastify-color-success: #2F8C52;
   --toastify-color-error: #D2432F;
   --toastify-color-info: #4563C0;
 }
-.Toastify__toast {
+.Toastify .Toastify__toast {
   border: 1px solid #DDE1EA;
   border-radius: 12px;
+  box-shadow: 0 4px 10px rgba(22, 35, 79, .08), 0 28px 56px -16px rgba(22, 35, 79, .30);
   color: #242B3D;
   font-size: 14px;
   font-weight: 600;
 }
+.Toastify .Toastify__progress-bar { height: 3px; }
+.toast-in { animation: toast-in .3s cubic-bezier(.22, 1, .36, 1) both; }
+.toast-out { animation: toast-out .2s cubic-bezier(.4, 0, 1, 1) both; }
+@keyframes toast-in { from { opacity: 0; transform: translate3d(28px, 0, 0); } }
+@keyframes toast-out { to { opacity: 0; transform: translate3d(28px, 0, 0); } }

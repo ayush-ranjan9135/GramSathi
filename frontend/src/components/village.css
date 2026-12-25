@@ -1,0 +1,31 @@
+/*
+ * The village builds itself in about 1.5 seconds: land, fields, roads, houses, trees, people.
+ * `both` keeps a part hidden only while its own animation is waiting, so with animations off everything shows.
+ */
+.v-assemble .v-part { animation: .5s cubic-bezier(.22, 1, .36, 1) var(--at, 0ms) both; }
+.v-assemble .v-land { animation-name: v-land; }
+.v-assemble .v-lay { animation-name: v-lay; }
+.v-assemble .v-drop { animation-name: v-drop; animation-timing-function: cubic-bezier(.3, 1.35, .5, 1); }
+/* Roads unroll from the edge they start at, trees grow from their roots */
+.v-assemble .v-road { animation-name: v-grow; animation-duration: .6s; }
+.v-assemble .v-grow { animation-name: v-grow; animation-timing-function: cubic-bezier(.3, 1.5, .5, 1); }
+
+@keyframes v-land { from { opacity: 0; transform: translateY(46px); } }
+@keyframes v-lay { from { opacity: 0; } }
+@keyframes v-drop { from { opacity: 0; transform: translateY(-34px); } 45% { opacity: 1; } }
+@keyframes v-grow { from { opacity: 0; transform: scale(0); } 30% { opacity: 1; } }
+
+/* Quiet life afterwards */
+.v-living .v-sway { animation: v-sway var(--pace, 5s) ease-in-out infinite alternate; }
+.v-living .v-flag { animation: v-flag 1.9s ease-in-out infinite alternate; }
+.v-living .v-ripple { animation: v-ripple 5s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.v-living .v-water { animation: v-water .7s linear infinite; }
+@keyframes v-sway { from { transform: rotate(-1.6deg); } to { transform: rotate(1.8deg); } }
+@keyframes v-flag { from { transform: skewY(-3deg); } to { transform: skewY(6deg) scaleX(.95); } }
+@keyframes v-ripple { from { transform: scale(.3); opacity: .7; } 70%, to { transform: scale(1.25); opacity: 0; } }
+@keyframes v-water { to { stroke-dashoffset: -12; } }
+
+/* Phones get the finished village without the constant movement */
+@media (max-width: 767px) {
+  .v-living .v-sway, .v-living .v-flag, .v-living .v-ripple { animation: none; }
+}

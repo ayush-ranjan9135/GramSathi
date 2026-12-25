@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { AnimatePresence } from 'motion/react';
 import { toast } from 'react-toastify';
-import { LuCalendarDays, LuClock, LuMapPin, LuPlus, LuTrash2 } from 'react-icons/lu';
+import { LuClock, LuMapPin, LuPlus, LuTrash2 } from 'react-icons/lu';
 import { getEvents, createEvent, deleteEvent } from '../services/api';
 import { AuthContext } from '../context/AuthContext';
-import { ConfirmDialog, EmptyState, Field, Modal, Page, PageHeader, Select, SkeletonList, StatRow, StatusBadge, SubmitButton, Toolbar } from '../components/ui';
+import { Button, ConfirmDialog, EmptyState, ErrorState, Field, FilterMenu, AnimatedModal, Page, PageHeader, Select, Skeleton, SkeletonCards, StatRow, StatusBadge, SubmitButton, Toolbar } from '../components/ui';
+import { AnimatedItem, AnimatedList, Form, LoadSwap, useSave } from '../motion';
 import EventDate from '../components/EventDate';
 import { daysUntil, formatTime, isAdmin } from '../utils/format';
 
@@ -18,25 +20,19 @@ const statusOf = ({ date }) => {
 
 const EventForm = ({ onClose, onSaved }) => {
   const [formData, setFormData] = useState(EMPTY_FORM);
-  const [saving, setSaving] = useState(false);
+  const { status, run } = useSave();
   const bind = (field) => ({ value: formData[field], onChange: (e) => setFormData({ ...formData, [field]: e.target.value }) });
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await createEvent(formData);
-      toast.success('Event created successfully');
-      onSaved();
-    } catch (error) {
-      toast.error('Failed to create event');
-      setSaving(false);
-    }
-  };
+  const handleSubmit = () => run(() => createEvent(formData), {
+    success: 'Event created successfully',
+    failure: 'Failed to create event',
+    saved: onSaved,
+    after: onClose,
+  });
 
   return (
-    <Modal title="New event" onClose={onClose}>
-      <form onSubmit={handleSubmit} className="space-y-5">
+    <AnimatedModal title="New event" onClose={onClose}>
+      <Form onSubmit={handleSubmit} className="space-y-5">
         <Field label="Event title"><input type="text" className="input" required {...bind('title')} /></Field>
         <Field label="Type"><Select options={TYPES} {...bind('type')} /></Field>
         <Field label="Description"><textarea className="input" rows="3" required {...bind('description')} /></Field>
@@ -48,19 +44,34 @@ const EventForm = ({ onClose, onSaved }) => {
           <input type="text" className="input" required {...bind('location')} />
         </Field>
         <div className="flex justify-end gap-3 pt-1">
-          <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
-          <SubmitButton busy={saving} busyLabel="Creating">Create event</SubmitButton>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <SubmitButton status={status} busyLabel="Creating">Create event</SubmitButton>
         </div>
-      </form>
-    </Modal>
+      </Form>
+    </AnimatedModal>
   );
 };
+
+const EventSkeleton = () => (
+  <SkeletonCards count={4} className="grid gap-5 md:grid-cols-2">
+    <div className="flex gap-5">
+      <Skeleton className="h-[62px] w-14 shrink-0 rounded-lg" />
+      <div className="flex-1">
+        <Skeleton className="h-6 w-3/5" />
+        <Skeleton className="mt-3 h-5 w-36" />
+        <Skeleton className="mt-4 h-5 w-full" />
+        <Skeleton className="mt-4 h-5 w-52" />
+      </div>
+    </div>
+  </SkeletonCards>
+);
 
 const Events = () => {
   const { user } = useContext(AuthContext);
   const admin = isAdmin(user);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -72,8 +83,10 @@ const Events = () => {
     try {
       const { data } = await getEvents();
       setEvents(data);
+      setFailed(false);
     } catch (error) {
       toast.error('Failed to load events');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -104,7 +117,7 @@ const Events = () => {
     });
   const isFiltered = searchTerm || filterType !== 'All';
   const count = (status) => events.filter((event) => statusOf(event) === status).length;
-  const addButton = admin && <button type="button" onClick={() => setShowForm(true)} className="btn btn-primary"><LuPlus className="text-lg" />New event</button>;
+  const addButton = admin && <Button onClick={() => setShowForm(true)}><LuPlus className="text-lg" />New event</Button>;
 
   return (
     <Page>
@@ -120,50 +133,54 @@ const Events = () => {
       />
 
       <Toolbar search={searchTerm} onSearch={setSearchTerm} placeholder="Search events">
-        <Select
-          aria-label="Filter events"
+        <FilterMenu
+          label="Filter events"
           value={filterType}
-          onChange={(e) => setFilterType(e.target.value)}
+          onChange={setFilterType}
           options={[{ value: 'All', label: 'All events' }, 'Upcoming', 'Past', ...TYPES]}
         />
       </Toolbar>
 
-      {loading ? <SkeletonList count={4} className="grid gap-5 md:grid-cols-2" /> : filtered.length ? (
-        <div className="grid gap-5 md:grid-cols-2">
-          {filtered.map((event) => (
-            <article key={event._id} className="card flex gap-5 p-5 transition-shadow hover:shadow-lift sm:p-6">
-              <EventDate date={event.date} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-3">
-                  <h2 className="text-xl font-semibold leading-snug">{event.title}</h2>
-                  {admin && (
-                    <button type="button" onClick={() => setDeleting(event)} className="icon-btn -mr-2 -mt-1.5 hover:!bg-laal-50 hover:!text-laal-600" aria-label={`Delete ${event.title}`}>
-                      <LuTrash2 className="text-lg" />
-                    </button>
-                  )}
+      <LoadSwap loading={loading} skeleton={<EventSkeleton />}>
+        {failed && !events.length ? <ErrorState what="events" onRetry={loadEvents} /> : filtered.length ? (
+          <AnimatedList items={filtered} className="grid gap-5 md:grid-cols-2">
+            {filtered.map((event, index) => (
+              <AnimatedItem as="article" key={event._id} index={index} className="card flex gap-5 p-5 sm:p-6">
+                <EventDate date={event.date} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-3">
+                    <h2 className="text-xl font-semibold leading-snug">{event.title}</h2>
+                    {admin && (
+                      <button type="button" onClick={() => setDeleting(event)} className="icon-btn -mr-2 -mt-1.5 hover:!bg-laal-50 hover:!text-laal-600" aria-label={`Delete ${event.title}`}>
+                        <LuTrash2 className="text-lg" />
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[13px] font-medium text-ink-500"><StatusBadge status={statusOf(event)} />{event.type}</p>
+                  <p className="mt-3 text-ink-600">{event.description}</p>
+                  <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-sm font-semibold text-ink-700">
+                    <span className="flex items-center gap-2"><LuClock className="text-neel-500" aria-hidden="true" />{formatTime(event.time)}</span>
+                    <span className="flex items-center gap-2"><LuMapPin className="text-neel-500" aria-hidden="true" />{event.location}</span>
+                  </div>
                 </div>
-                <p className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[13px] font-medium text-ink-500"><StatusBadge status={statusOf(event)} />{event.type}</p>
-                <p className="mt-3 text-ink-600">{event.description}</p>
-                <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-sm font-semibold text-ink-700">
-                  <span className="flex items-center gap-2"><LuClock className="text-neel-500" aria-hidden="true" />{formatTime(event.time)}</span>
-                  <span className="flex items-center gap-2"><LuMapPin className="text-neel-500" aria-hidden="true" />{event.location}</span>
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : (
-        <EmptyState icon={LuCalendarDays} title={isFiltered ? 'No matching events' : 'No events yet'} action={!isFiltered && addButton}>
-          {isFiltered ? 'Try a different search or filter.' : 'Meetings, camps and programmes will be listed here.'}
-        </EmptyState>
-      )}
+              </AnimatedItem>
+            ))}
+          </AnimatedList>
+        ) : (
+          <EmptyState art={isFiltered ? 'search' : 'events'} title={isFiltered ? 'No matching events' : 'No events yet'} action={!isFiltered && addButton}>
+            {isFiltered ? 'Try a different search or filter.' : 'Meetings, camps and programmes will be listed here.'}
+          </EmptyState>
+        )}
+      </LoadSwap>
 
-      {showForm && <EventForm onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); loadEvents(); }} />}
-      {deleting && (
-        <ConfirmDialog title="Delete this event?" confirmLabel="Delete event" onConfirm={handleDelete} onCancel={() => setDeleting(null)}>
-          "{deleting.title}" will be removed for everyone. This can't be undone.
-        </ConfirmDialog>
-      )}
+      <AnimatePresence>
+        {showForm && <EventForm key="form" onClose={() => setShowForm(false)} onSaved={loadEvents} />}
+        {deleting && (
+          <ConfirmDialog key="delete" title="Delete this event?" confirmLabel="Delete event" onConfirm={handleDelete} onCancel={() => setDeleting(null)}>
+            "{deleting.title}" will be removed for everyone. This can't be undone.
+          </ConfirmDialog>
+        )}
+      </AnimatePresence>
     </Page>
   );
 };

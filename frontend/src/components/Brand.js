@@ -16,14 +16,12 @@ export const BrandMark = ({ size = 36, className = '' }) => {
   );
 };
 
-const Brand = ({ size = 36, light = false, compact = false }) => (
+const Brand = ({ size = 36, light = false, wordClass = '' }) => (
   <span className="inline-flex items-center gap-2.5">
     <BrandMark size={size} />
-    {!compact && (
-      <span className={`font-display text-[23px] font-bold leading-none tracking-[-0.01em] ${light ? 'text-white' : 'text-ink-900'}`}>
-        GramSathi
-      </span>
-    )}
+    <span className={`font-display text-[23px] font-bold leading-none tracking-[-0.01em] ${light ? 'text-white' : 'text-ink-900'} ${wordClass}`}>
+      GramSathi
+    </span>
   </span>
 );
 

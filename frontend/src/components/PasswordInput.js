@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { motion } from 'motion/react';
 import { LuEye, LuEyeOff } from 'react-icons/lu';
+import { DUR, enter } from '../motion';
 
 const PasswordInput = (props) => {
   const [visible, setVisible] = useState(false);
@@ -10,9 +12,9 @@ const PasswordInput = (props) => {
         type="button"
         onClick={() => setVisible(!visible)}
         aria-label={visible ? 'Hide password' : 'Show password'}
-        className="icon-btn absolute right-1 top-1/2 -translate-y-1/2"
+        className="icon-btn absolute inset-y-0 right-1 my-auto"
       >
-        {visible ? <LuEyeOff /> : <LuEye />}
+        <motion.span key={visible} initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} transition={enter(DUR.hover)}>{visible ? <LuEyeOff /> : <LuEye />}</motion.span>
       </button>
     </div>
   );
